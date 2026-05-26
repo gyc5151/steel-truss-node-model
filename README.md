@@ -13,3 +13,5 @@ python3 -m http.server 5173
 ## 发布
 
 本项目为静态站点，可直接发布到 GitHub Pages。入口文件为 `index.html`。
+
+仓库推送到 GitHub 后，`main` 分支会触发 `.github/workflows/pages.yml`，使用 GitHub Pages Actions 自动部署根目录静态文件。
