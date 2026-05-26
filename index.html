@@ -1,0 +1,2271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>钢结构节点交互模型</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --panel: #ffffff;
+      --panel-2: #eef2f5;
+      --ink: #15202b;
+      --muted: #647181;
+      --line: #d7dde5;
+      --steel: #6f7881;
+      --steel-dark: #3d454f;
+      --plate: #b9c1ca;
+      --weld: #d97706;
+      --blue: #1d4ed8;
+      --green: #087f5b;
+      --red: #b42318;
+      --shadow: 0 10px 30px rgba(18, 32, 48, 0.12);
+      color-scheme: light;
+      font-family: "Inter", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      letter-spacing: 0;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr) 330px;
+      min-height: 100vh;
+    }
+
+    aside,
+    .right-panel {
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      padding: 18px;
+      overflow: auto;
+      max-height: 100vh;
+    }
+
+    .right-panel {
+      border-right: 0;
+      border-left: 1px solid var(--line);
+    }
+
+    main {
+      display: grid;
+      grid-template-rows: auto minmax(420px, 1fr) auto;
+      min-width: 0;
+      min-height: 100vh;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.86);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.2;
+      font-weight: 760;
+    }
+
+    .subtitle {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .btn,
+    .tab {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 8px;
+      min-height: 36px;
+      padding: 0 12px;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover,
+    .tab:hover {
+      border-color: #9ca8b5;
+      background: #f7f9fb;
+    }
+
+    .btn.active,
+    .tab.active {
+      background: #e8f0ff;
+      border-color: #7aa2f7;
+      color: var(--blue);
+      font-weight: 700;
+    }
+
+    .scene-wrap {
+      position: relative;
+      min-height: 420px;
+      overflow: hidden;
+      background:
+        linear-gradient(90deg, rgba(215, 221, 229, 0.48) 1px, transparent 1px),
+        linear-gradient(0deg, rgba(215, 221, 229, 0.48) 1px, transparent 1px),
+        #eef2f5;
+      background-size: 42px 42px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 420px;
+      outline: none;
+    }
+
+    .view-badge {
+      position: absolute;
+      left: 18px;
+      top: 16px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .legend {
+      position: absolute;
+      left: 18px;
+      bottom: 16px;
+      display: grid;
+      gap: 7px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: var(--shadow);
+      font-size: 12px;
+    }
+
+    .legend-row {
+      display: grid;
+      grid-template-columns: 14px auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+    }
+
+    .selected {
+      position: absolute;
+      right: 18px;
+      bottom: 16px;
+      width: min(360px, calc(100% - 36px));
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .metric {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #fbfcfe;
+      min-width: 0;
+    }
+
+    .metric-label {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .metric-value {
+      margin-top: 5px;
+      font-size: 20px;
+      font-weight: 760;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .section {
+      margin-bottom: 20px;
+    }
+
+    .section h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      line-height: 1.35;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    .tab {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      min-height: 42px;
+      text-align: left;
+    }
+
+    .tab small {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .field-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .field-head output {
+      color: var(--blue);
+      font-weight: 740;
+      white-space: nowrap;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--blue);
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0 10px;
+      background: #fbfcfe;
+      font-size: 13px;
+    }
+
+    .check-row input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--blue);
+    }
+
+    .ref-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .ref-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    .ref-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      background: #eef2f5;
+    }
+
+    .ref-card figcaption {
+      padding: 7px 8px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--muted);
+    }
+
+    .formula {
+      display: grid;
+      gap: 10px;
+    }
+
+    .formula-line {
+      border-left: 3px solid var(--blue);
+      padding: 8px 10px;
+      background: #f8fafc;
+      font-size: 13px;
+      line-height: 1.65;
+      overflow-wrap: anywhere;
+    }
+
+    .formula-line strong {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--ink);
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #fbfcfe;
+      font-size: 13px;
+    }
+
+    .audit-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .audit-item {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: start;
+      gap: 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: #fbfcfe;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .audit-dot {
+      width: 9px;
+      height: 9px;
+      margin-top: 5px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .audit-item.warn .audit-dot {
+      background: #f59e0b;
+    }
+
+    .audit-item.bad .audit-dot {
+      background: var(--red);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 26px;
+      border-radius: 999px;
+      padding: 0 10px;
+      font-weight: 760;
+      white-space: nowrap;
+    }
+
+    .pill.ok {
+      color: #065f46;
+      background: #d1fae5;
+    }
+
+    .pill.warn {
+      color: #92400e;
+      background: #fef3c7;
+    }
+
+    .pill.bad {
+      color: #991b1b;
+      background: #fee2e2;
+    }
+
+    @media (max-width: 1180px) {
+      .app {
+        grid-template-columns: 300px minmax(0, 1fr);
+      }
+
+      .right-panel {
+        grid-column: 1 / -1;
+        max-height: none;
+        border-left: 0;
+        border-top: 1px solid var(--line);
+      }
+    }
+
+    @media (max-width: 760px) {
+      .app {
+        display: block;
+      }
+
+      aside,
+      .right-panel {
+        max-height: none;
+        border-right: 0;
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .toolbar {
+        justify-content: flex-start;
+      }
+
+      .strip {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <section class="section">
+        <h2>节点类型</h2>
+        <div class="segmented" role="tablist" aria-label="节点类型">
+          <button class="tab active" data-type="lower">
+            <span>下弦一般节点</span>
+            <small>底板受拉</small>
+          </button>
+          <button class="tab" data-type="upper">
+            <span>上弦一般节点</span>
+            <small>偏心压力</small>
+          </button>
+          <button class="tab" data-type="splice">
+            <span>上弦拼接节点</span>
+            <small>嵌套拼接角钢</small>
+          </button>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>几何参数</h2>
+        <label class="field">
+          <span class="field-head"><span>荷载类别</span><output id="outLoadCase">静力/间接动力</output></span>
+          <select id="loadCase">
+            <option value="static">静力或间接承受动力荷载</option>
+            <option value="directDynamic">直接承受动力荷载</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-head"><span>构造间隙 a</span><output id="outConstructionGap">20 mm</output></span>
+          <input id="constructionGap" type="range" min="20" max="90" value="20" step="5">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>屋面半坡角</span><output id="outChordSlope">4°</output></span>
+          <input id="chordSlope" type="range" min="0" max="12" value="4" step="1">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>腹杆角度</span><output id="outBraceAngle">52°</output></span>
+          <input id="braceAngle" type="range" min="34" max="68" value="52" step="1">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>十字填板错开</span><output id="outWebSkew">0 mm</output></span>
+          <input id="webSkew" type="range" min="0" max="180" value="0" step="10">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>节点板长度</span><output id="outPlateLength">2100 mm</output></span>
+          <input id="plateLength" type="range" min="1800" max="3000" value="2100" step="50">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>节点板高度</span><output id="outPlateHeight">1050 mm</output></span>
+          <input id="plateHeight" type="range" min="900" max="1800" value="1050" step="50">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>板厚</span><output id="outPlateThick">14 mm</output></span>
+          <input id="plateThick" type="range" min="8" max="30" value="14" step="1">
+        </label>
+      </section>
+
+      <section class="section">
+        <h2>显示控制</h2>
+        <label class="check-row">
+          <span>显示构件名称</span>
+          <input id="showLabels" type="checkbox">
+        </label>
+        <label class="check-row">
+          <span>焊缝高亮显示</span>
+          <input id="explodeWelds" type="checkbox">
+        </label>
+        <label class="check-row">
+          <span>显示参考图</span>
+          <input id="showRefs" type="checkbox" checked>
+        </label>
+      </section>
+
+      <section class="section" id="refsSection">
+        <h2>参考图</h2>
+        <div class="ref-grid">
+          <figure class="ref-card">
+            <img src="assets/lower-general.jpg" alt="下弦一般节点参考图">
+            <figcaption>下弦一般节点</figcaption>
+          </figure>
+          <figure class="ref-card">
+            <img src="assets/upper-general.jpg" alt="上弦一般节点参考图">
+            <figcaption>上弦一般节点布置</figcaption>
+          </figure>
+          <figure class="ref-card">
+            <img src="assets/upper-weld-check.jpg" alt="上弦焊缝验算公式参考图">
+            <figcaption>上弦焊缝验算</figcaption>
+          </figure>
+          <figure class="ref-card">
+            <img src="assets/upper-splice.jpg" alt="上弦拼接节点参考图">
+            <figcaption>上弦拼接节点</figcaption>
+          </figure>
+        </div>
+      </section>
+    </aside>
+
+    <main>
+      <header>
+        <div>
+          <h1>钢结构节点交互模型</h1>
+          <div class="subtitle">形心线驱动：双角钢杆件、节点板、嵌套拼接角钢、焊缝与受力箭头随参数实时更新。</div>
+        </div>
+        <div class="toolbar" aria-label="视图控制">
+          <button class="btn" data-view="front">正视</button>
+          <button class="btn" data-view="top">俯视</button>
+          <button class="btn" data-view="side">侧视</button>
+          <button class="btn" data-view="webHorizontal">横填板截面</button>
+          <button class="btn" data-view="webVertical">竖填板截面</button>
+          <button class="btn" data-view="webGusset">节点板截面</button>
+          <button class="btn" data-view="iso">轴测</button>
+          <button class="btn" id="resetModel">复位</button>
+        </div>
+      </header>
+
+      <section class="scene-wrap" aria-label="三维钢结构节点模型">
+        <canvas id="modelCanvas"></canvas>
+        <div class="view-badge" id="viewBadge">当前：下弦一般节点</div>
+        <div class="legend">
+          <div class="legend-row"><span class="swatch" style="background: var(--steel);"></span><span>双角钢弦杆 / 腹杆</span></div>
+          <div class="legend-row"><span class="swatch" style="background: var(--plate);"></span><span>节点板 / 填板</span></div>
+          <div class="legend-row"><span class="swatch" style="background: var(--weld);"></span><span>角焊缝</span></div>
+          <div class="legend-row"><span class="swatch" style="background: var(--blue);"></span><span>内力方向</span></div>
+        </div>
+        <div class="selected" id="selectedInfo">点击模型构件可查看名称、作用和可调参数。</div>
+      </section>
+
+      <section class="strip" aria-label="验算摘要">
+        <div class="metric">
+          <div class="metric-label">弦杆内力差 ΔN</div>
+          <div class="metric-value" id="metricDeltaN">140 kN</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">偏心力矩 M</div>
+          <div class="metric-value" id="metricMoment">42 kN·m</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">焊缝组合应力</div>
+          <div class="metric-value" id="metricStress">94 MPa</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">利用率</div>
+          <div class="metric-value" id="metricRatio">0.56</div>
+        </div>
+      </section>
+    </main>
+
+    <section class="right-panel">
+      <section class="section">
+        <h2>受力与焊缝参数</h2>
+        <label class="field">
+          <span class="field-head"><span>N1 左端轴力</span><output id="outN1">420 kN</output></span>
+          <input id="n1" type="range" min="100" max="900" value="420" step="10">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>N2 右端轴力</span><output id="outN2">560 kN</output></span>
+          <input id="n2" type="range" min="100" max="900" value="560" step="10">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>竖向节点力 P</span><output id="outPLoad">120 kN</output></span>
+          <input id="pLoad" type="range" min="0" max="500" value="120" step="10">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>偏心距 e</span><output id="outEcc">300 mm</output></span>
+          <input id="ecc" type="range" min="0" max="650" value="300" step="10">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>焊脚尺寸 hf</span><output id="outHf">8 mm</output></span>
+          <input id="hf" type="range" min="4" max="18" value="8" step="1">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>有效焊缝长度 lw</span><output id="outLw">420 mm</output></span>
+          <input id="lw" type="range" min="160" max="900" value="420" step="10">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>角焊缝强度 fw</span><output id="outFw">160 MPa</output></span>
+          <input id="fw" type="range" min="120" max="240" value="160" step="5">
+        </label>
+        <label class="field">
+          <span class="field-head"><span>正面焊缝增大系数 βf</span><output id="outBeta">1.22</output></span>
+          <input id="beta" type="range" min="1" max="1.35" value="1.22" step="0.01">
+        </label>
+      </section>
+
+      <section class="section">
+        <h2>焊缝验算</h2>
+        <div class="status">
+          <span>按上弦节点腹尖焊缝组合应力</span>
+          <span class="pill ok" id="checkPill">满足</span>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>构造自检</h2>
+        <div class="audit-list" id="geometryAudit"></div>
+      </section>
+
+      <section class="section">
+        <h2>构造校正要点</h2>
+        <div class="formula">
+          <div class="formula-line">杆件轴线可以在节点处汇交，但实体杆端必须退让；模型用红色尺寸线标出腹杆与弦杆边缘的构造间隙 a。</div>
+          <div class="formula-line">上弦拼接按屋脊形处理：拼接中心高，两侧弦杆按相反坡度向外下斜；拼接件为同向小 L 形角钢嵌入上弦大 L 形角钢内凹槽，并用螺栓排连接。</div>
+          <div class="formula-line">斜腹杆采用同向双角钢加填板；只有中间腹杆按贴板一正一反十字形双角钢处理。十字腹杆填板厚度与节点板一致，错开填板连接角钢肢背宽面，退到节点板厚度包络外，避免与节点板穿插。</div>
+          <div class="formula-line">节点板参数下限按当前腹杆角度和焊缝显示空间收紧，避免把节点板调到焊缝、腹杆伸出板外的非构造状态。</div>
+          <div class="formula-line">静力或间接动力荷载默认 a≥20mm；直接承受动力荷载默认 a≥50mm，并自动把 βf 调为 1.00。</div>
+          <div class="formula-line">相邻角焊缝焊趾净距按不小于 5mm 提示；节点板按杆端退让后的焊缝长度和外廓重新布置。</div>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>计算过程</h2>
+        <div class="formula">
+          <div class="formula-line">
+            <strong>原公式 1：轴力差剪应力</strong>
+            <span id="formulaShear">τfN = ΔN / (2 × 0.7hf × lw)</span>
+          </div>
+          <div class="formula-line">
+            <strong>原公式 2：偏心力矩正应力</strong>
+            <span id="formulaNormal">σfM = 6M / (2 × 0.7hf × lw²)</span>
+          </div>
+          <div class="formula-line">
+            <strong>原公式 3：组合验算</strong>
+            <span id="formulaCombined">√[(σfM/βf)² + (τfN)²] ≤ fw</span>
+          </div>
+        </div>
+      </section>
+    </section>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+
+    const canvas = document.querySelector("#modelCanvas");
+    const sceneWrap = document.querySelector(".scene-wrap");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeef2f5);
+
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+    camera.position.set(6.5, 4.5, 6.5);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const labelRenderer = new CSS2DRenderer();
+    labelRenderer.domElement.style.position = "absolute";
+    labelRenderer.domElement.style.inset = "0";
+    labelRenderer.domElement.style.pointerEvents = "none";
+    sceneWrap.appendChild(labelRenderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.25, 0);
+
+    const ambient = new THREE.HemisphereLight(0xffffff, 0x6b7280, 1.25);
+    scene.add(ambient);
+
+    const key = new THREE.DirectionalLight(0xffffff, 1.8);
+    key.position.set(4, 7, 5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    scene.add(key);
+
+    const fill = new THREE.DirectionalLight(0xcfe2ff, 0.75);
+    fill.position.set(-4, 3, -5);
+    scene.add(fill);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 10),
+      new THREE.ShadowMaterial({ color: 0x0f172a, opacity: 0.12 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -2.15;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(12, 24, 0xb6c0cc, 0xd4dae2);
+    grid.position.y = -2.13;
+    scene.add(grid);
+
+    const mats = {
+      chord: new THREE.MeshStandardMaterial({ color: 0x6f7881, metalness: 0.28, roughness: 0.42 }),
+      brace: new THREE.MeshStandardMaterial({ color: 0x59636e, metalness: 0.3, roughness: 0.38 }),
+      plate: new THREE.MeshStandardMaterial({ color: 0xb9c1ca, metalness: 0.22, roughness: 0.48 }),
+      edge: new THREE.MeshStandardMaterial({ color: 0x3d454f, metalness: 0.25, roughness: 0.5 }),
+      weld: new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.18, roughness: 0.35 }),
+      weldHighlight: new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0x5f2500, metalness: 0.12, roughness: 0.28 }),
+      force: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.05, roughness: 0.45 }),
+      pforce: new THREE.MeshStandardMaterial({ color: 0xb42318, metalness: 0.05, roughness: 0.45 }),
+      splice: new THREE.MeshStandardMaterial({ color: 0x087f5b, metalness: 0.2, roughness: 0.44 }),
+      sectionPlate: new THREE.MeshStandardMaterial({ color: 0xe5482f, metalness: 0.08, roughness: 0.5, transparent: true, opacity: 0.9 })
+    };
+
+    const state = {
+      type: "lower",
+      loadCase: "static",
+      constructionGap: 20,
+      weldToeClearance: 5,
+      chordSlope: 4,
+      braceAngle: 52,
+      webSkew: 0,
+      plateLength: 2100,
+      plateHeight: 1050,
+      plateThick: 14,
+      n1: 420,
+      n2: 560,
+      pLoad: 120,
+      ecc: 300,
+      hf: 8,
+      lw: 420,
+      fw: 160,
+      beta: 1.22,
+      showLabels: false,
+      explodeWelds: false,
+      activeView: "iso",
+      sectionCut: "horizontal"
+    };
+
+    const meta = {
+      chord: "双角钢弦杆：两根角钢分置在节点板两侧，连接肢贴板，伸出肢向外。",
+      brace: "双角钢腹杆：成对角钢夹节点板布置，杆件轴线与节点几何轴线汇交。",
+      plate: "节点板：位于两侧角钢之间，腹杆与弦杆的内力通过焊缝传入节点板。",
+      weld: "角焊缝：三角截面实体，根部贴在节点板表面与角钢贴板肢交界处，按 0.7hf 有效厚度参与承载。",
+      splice: "嵌套拼接角钢：较小完整 L 形角钢与上弦角钢同向，嵌入上弦大角钢内凹槽，跨过屋脊拼接缝并用螺栓连接。",
+      force: "受力箭头：蓝色表示轴力，红色表示竖向集中力。"
+    };
+
+    const labelsStyle = document.createElement("style");
+    labelsStyle.textContent = `
+      .part-label {
+        padding: 3px 6px;
+        border: 1px solid rgba(21,32,43,.16);
+        border-radius: 6px;
+        background: rgba(255,255,255,.86);
+        color: #15202b;
+        font-size: 12px;
+        line-height: 1.2;
+        white-space: nowrap;
+        box-shadow: 0 4px 12px rgba(18,32,48,.1);
+      }
+    `;
+    document.head.appendChild(labelsStyle);
+
+    let modelGroup = new THREE.Group();
+    scene.add(modelGroup);
+    let buildAudit = { members: [], welds: [], splices: [], planBodies: [] };
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let hoverObject = null;
+
+    const ui = {
+      selectedInfo: document.querySelector("#selectedInfo"),
+      viewBadge: document.querySelector("#viewBadge"),
+      refsSection: document.querySelector("#refsSection"),
+      checkPill: document.querySelector("#checkPill"),
+      metricDeltaN: document.querySelector("#metricDeltaN"),
+      metricMoment: document.querySelector("#metricMoment"),
+      metricStress: document.querySelector("#metricStress"),
+      metricRatio: document.querySelector("#metricRatio"),
+      formulaShear: document.querySelector("#formulaShear"),
+      formulaNormal: document.querySelector("#formulaNormal"),
+      formulaCombined: document.querySelector("#formulaCombined"),
+      geometryAudit: document.querySelector("#geometryAudit")
+    };
+
+    function mmToModel(mm) {
+      return mm / 500;
+    }
+
+    function degToRad(deg) {
+      return (deg * Math.PI) / 180;
+    }
+
+    function v2(x, y) {
+      return new THREE.Vector2(x, y);
+    }
+
+    function add2(a, b) {
+      return v2(a.x + b.x, a.y + b.y);
+    }
+
+    function sub2(a, b) {
+      return v2(a.x - b.x, a.y - b.y);
+    }
+
+    function mul2(a, s) {
+      return v2(a.x * s, a.y * s);
+    }
+
+    function unit2(a) {
+      const len = Math.hypot(a.x, a.y) || 1;
+      return v2(a.x / len, a.y / len);
+    }
+
+    function normalLeft(u) {
+      return v2(-u.y, u.x);
+    }
+
+    function dot2Array(a, b) {
+      return a[0] * b[0] + a[1] * b[1];
+    }
+
+    function pointInPolygon(point, polygon) {
+      let inside = false;
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const xi = polygon[i][0], yi = polygon[i][1];
+        const xj = polygon[j][0], yj = polygon[j][1];
+        const intersect = ((yi > point[1]) !== (yj > point[1])) &&
+          (point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi || 1e-9) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function segmentsIntersect(a, b, c, d) {
+      const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      const onSegment = (p, q, r) =>
+        Math.min(p[0], q[0]) - 1e-9 <= r[0] && r[0] <= Math.max(p[0], q[0]) + 1e-9 &&
+        Math.min(p[1], q[1]) - 1e-9 <= r[1] && r[1] <= Math.max(p[1], q[1]) + 1e-9;
+      const c1 = cross(a, b, c);
+      const c2 = cross(a, b, d);
+      const c3 = cross(c, d, a);
+      const c4 = cross(c, d, b);
+      if (Math.abs(c1) < 1e-9 && onSegment(a, b, c)) return true;
+      if (Math.abs(c2) < 1e-9 && onSegment(a, b, d)) return true;
+      if (Math.abs(c3) < 1e-9 && onSegment(c, d, a)) return true;
+      if (Math.abs(c4) < 1e-9 && onSegment(c, d, b)) return true;
+      return c1 * c2 < 0 && c3 * c4 < 0;
+    }
+
+    function pointSegmentDistance(point, a, b) {
+      const ab = [b[0] - a[0], b[1] - a[1]];
+      const ap = [point[0] - a[0], point[1] - a[1]];
+      const denom = dot2Array(ab, ab) || 1e-9;
+      const t = Math.max(0, Math.min(1, dot2Array(ap, ab) / denom));
+      const closest = [a[0] + ab[0] * t, a[1] + ab[1] * t];
+      return Math.hypot(point[0] - closest[0], point[1] - closest[1]);
+    }
+
+    function pointSegmentClosest(point, a, b) {
+      const ab = [b[0] - a[0], b[1] - a[1]];
+      const ap = [point[0] - a[0], point[1] - a[1]];
+      const denom = dot2Array(ab, ab) || 1e-9;
+      const t = Math.max(0, Math.min(1, dot2Array(ap, ab) / denom));
+      return [a[0] + ab[0] * t, a[1] + ab[1] * t];
+    }
+
+    function polygonDistance(polyA, polyB) {
+      if (polyA.some((point) => pointInPolygon(point, polyB)) || polyB.some((point) => pointInPolygon(point, polyA))) return 0;
+      let min = Infinity;
+      for (let i = 0; i < polyA.length; i++) {
+        const a1 = polyA[i];
+        const a2 = polyA[(i + 1) % polyA.length];
+        for (let j = 0; j < polyB.length; j++) {
+          const b1 = polyB[j];
+          const b2 = polyB[(j + 1) % polyB.length];
+          if (segmentsIntersect(a1, a2, b1, b2)) return 0;
+          min = Math.min(min, pointSegmentDistance(a1, b1, b2), pointSegmentDistance(a2, b1, b2), pointSegmentDistance(b1, a1, a2), pointSegmentDistance(b2, a1, a2));
+        }
+      }
+      return min;
+    }
+
+    function polygonClosestPoints(polyA, polyB) {
+      if (polyA.some((point) => pointInPolygon(point, polyB)) || polyB.some((point) => pointInPolygon(point, polyA))) {
+        return { distance: 0, a: polyA[0], b: polyA[0] };
+      }
+      let best = { distance: Infinity, a: polyA[0], b: polyB[0] };
+      const testPair = (a, b) => {
+        const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (distance < best.distance) best = { distance, a, b };
+      };
+      for (let i = 0; i < polyA.length; i++) {
+        const a1 = polyA[i];
+        const a2 = polyA[(i + 1) % polyA.length];
+        for (let j = 0; j < polyB.length; j++) {
+          const b1 = polyB[j];
+          const b2 = polyB[(j + 1) % polyB.length];
+          if (segmentsIntersect(a1, a2, b1, b2)) return { distance: 0, a: a1, b: a1 };
+          testPair(a1, pointSegmentClosest(a1, b1, b2));
+          testPair(a2, pointSegmentClosest(a2, b1, b2));
+          testPair(b1, pointSegmentClosest(b1, a1, a2));
+          testPair(b2, pointSegmentClosest(b2, a1, a2));
+        }
+      }
+      return best;
+    }
+
+    function pointPolygonDistance(point, polygon) {
+      if (pointInPolygon(point, polygon)) return 0;
+      let min = Infinity;
+      for (let i = 0; i < polygon.length; i++) {
+        min = Math.min(min, pointSegmentDistance(point, polygon[i], polygon[(i + 1) % polygon.length]));
+      }
+      return min;
+    }
+
+    function xy(point, z = 0) {
+      return [point.x, point.y, z];
+    }
+
+    function disposeGroup(group) {
+      group.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+      while (group.children.length) group.remove(group.children[0]);
+    }
+
+    function addEdges(mesh, parent = modelGroup) {
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(mesh.geometry),
+        new THREE.LineBasicMaterial({ color: 0x27313d, transparent: true, opacity: 0.38 })
+      );
+      edges.position.copy(mesh.position);
+      edges.rotation.copy(mesh.rotation);
+      edges.userData = { helper: true };
+      parent.add(edges);
+      return edges;
+    }
+
+    function makeBox(name, kind, size, pos, rot = [0, 0, 0], mat = mats.plate) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.rotation.set(rot[0], rot[1], rot[2]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData = { name, kind };
+      modelGroup.add(mesh);
+      addEdges(mesh);
+      return mesh;
+    }
+
+    function makeLocalBox(parent, name, kind, size, pos, mat) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData = { name, kind };
+      parent.add(mesh);
+      buildAudit.components.push({
+        member: parent.userData?.name ?? name,
+        name,
+        kind,
+        size: [...size],
+        pos: [...pos],
+        angle: parent.rotation?.z ?? 0,
+        sectionPreview: false
+      });
+      if (kind === "chord" || kind === "brace") recordPlanBody(parent, name, kind, size, pos);
+      addEdges(mesh, parent);
+      return mesh;
+    }
+
+    function makeSectionPreviewBox(parent, name, size, pos, mat, sectionCut = "common") {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData = { name, kind: "sectionPreview", sectionPreview: true, sectionCut };
+      parent.add(mesh);
+      const memberGroup = parent.parent;
+      buildAudit.components.push({
+        member: memberGroup?.userData?.name ?? name,
+        name,
+        kind: "sectionPreview",
+        size: [...size],
+        pos: [...pos],
+        angle: memberGroup?.rotation?.z ?? 0,
+        sectionPreview: true,
+        sectionCut
+      });
+      addEdges(mesh, parent);
+      return mesh;
+    }
+
+    function recordPlanBody(parent, name, kind, size, pos) {
+      const angle = parent.rotation?.z ?? 0;
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      const px = parent.position?.x ?? 0;
+      const py = parent.position?.y ?? 0;
+      const hx = size[0] / 2;
+      const hy = size[1] / 2;
+      const localCorners = [
+        [pos[0] - hx, pos[1] - hy],
+        [pos[0] + hx, pos[1] - hy],
+        [pos[0] + hx, pos[1] + hy],
+        [pos[0] - hx, pos[1] + hy]
+      ];
+      const corners = localCorners.map(([x, y]) => [
+        px + x * ca - y * sa,
+        py + x * sa + y * ca
+      ]);
+      buildAudit.planBodies.push({
+        member: parent.userData?.name ?? name,
+        component: name,
+        kind,
+        corners
+      });
+    }
+
+    function makePlate(name, points, thickness, mat = mats.plate) {
+      const shape = new THREE.Shape();
+      points.forEach(([x, y], index) => {
+        if (index === 0) shape.moveTo(x, y);
+        else shape.lineTo(x, y);
+      });
+      shape.closePath();
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+      geometry.translate(0, 0, -thickness / 2);
+      const mesh = new THREE.Mesh(geometry, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData = { name, kind: "plate" };
+      modelGroup.add(mesh);
+      addEdges(mesh);
+      return mesh;
+    }
+
+    function makeDoubleAngleMember(name, kind, length, center, angle, options = {}) {
+      const leg = options.leg ?? 0.42;
+      const t = options.thickness ?? 0.075;
+      const gap = options.gap ?? 0.18;
+      const toe = options.toe ?? -1;
+      const axisLocked = options.axisLocked ?? false;
+      const alternateToe = options.alternateToe ?? false;
+      const centroidOffset = options.centroidOffset ?? leg * 0.28;
+      const mat = options.mat ?? mats.chord;
+      const group = new THREE.Group();
+      group.position.set(center[0], center[1], center[2] ?? 0);
+      group.rotation.z = angle;
+      group.userData = { name, kind };
+      modelGroup.add(group);
+      const memberAudit = {
+        name,
+        kind,
+        gap,
+        toe,
+        alternateToe,
+        axisLocked,
+        leg,
+        thickness: t,
+        centroidOffset,
+        sideToes: [],
+        backLegRanges: [],
+        fillerThickness: options.fillerThickness ?? gap,
+        fillerCount: options.fillers?.length ?? 0
+      };
+      buildAudit.members.push(memberAudit);
+
+      [-1, 1].forEach((side) => {
+        const sideToe = alternateToe ? toe * side : toe;
+        memberAudit.sideToes.push(sideToe);
+        const zFace = side * (gap / 2 + t / 2);
+        const zOut = side * (gap / 2 + leg / 2);
+        const backLegY = axisLocked ? 0 : sideToe * (leg / 2 - centroidOffset);
+        const outstandingLegY = axisLocked ? sideToe * (leg / 2 - t / 2) : sideToe * (leg - t / 2 - centroidOffset);
+        memberAudit.backLegRanges.push({
+          zSide: side,
+          yMin: backLegY - leg / 2,
+          yMax: backLegY + leg / 2
+        });
+        makeLocalBox(group, `${name} 贴板肢${side > 0 ? "外侧" : "内侧"}`, kind, [length, leg, t], [0, backLegY, zFace], mat);
+        makeLocalBox(group, `${name} 伸出肢${side > 0 ? "外侧" : "内侧"}`, kind, [length, t, leg], [0, outstandingLegY, zOut], mat);
+      });
+
+      if (options.fillers) {
+        const fillerThickness = options.fillerThickness ?? gap;
+        const fillerExtension = options.fillerExtension ?? 0.04;
+        const fillerY = axisLocked ? 0 : 0;
+        options.fillers.forEach((x) => {
+          makeLocalBox(group, `${name} 填板`, "plate", [0.18, leg + fillerExtension, fillerThickness], [x, fillerY, 0], mats.plate);
+        });
+      }
+
+      return group;
+    }
+
+    function makeDoubleAngleSegment(name, kind, start, end, options = {}) {
+      const a = new THREE.Vector3(start[0], start[1], start[2] ?? 0);
+      const b = new THREE.Vector3(end[0], end[1], end[2] ?? 0);
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      const length = a.distanceTo(b);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      return makeDoubleAngleMember(name, kind, length, [mid.x, mid.y, mid.z], angle, options);
+    }
+
+    function makeCrossAngleSegment(name, kind, start, end, options = {}) {
+      const a = new THREE.Vector3(start[0], start[1], start[2] ?? 0);
+      const b = new THREE.Vector3(end[0], end[1], end[2] ?? 0);
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      const length = a.distanceTo(b);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const leg = options.leg ?? 0.34;
+      const t = options.thickness ?? 0.07;
+      const gap = options.gap ?? options.fillerThickness ?? t;
+      const fillerThickness = options.fillerThickness ?? t;
+      const fillerInset = options.fillerInset ?? mmToModel(12);
+      const fillerSpan = Math.max(t * 2.2, leg - 2 * fillerInset);
+      const singleAngleRadius = options.singleAngleRadius ?? mmToModel(12);
+      const fillerLimit = options.fillerLimit ?? singleAngleRadius * (options.compression === false ? 80 : 40);
+      const usableLength = Math.max(0.68, length - leg * 1.15);
+      const requiredSpaces = Math.max(2, Math.ceil(usableLength / Math.max(fillerLimit, mmToModel(160))));
+      const fillerCount = options.fillerCount ?? Math.max(3, requiredSpaces + 1);
+      const fillers = options.fillers ?? Array.from({ length: fillerCount }, (_, index) => {
+        if (fillerCount === 1) return 0;
+        return -usableLength / 2 + (usableLength * index) / (fillerCount - 1);
+      });
+      const stagger = options.stagger ?? Math.max(t * 0.52, mmToModel(14));
+      const fillerSkew = options.fillerSkew ?? 0;
+      const axisOffset = options.axisOffset ?? 0;
+      const fillerClearance = options.fillerClearance ?? mmToModel(0.25);
+      const group = new THREE.Group();
+      group.position.copy(mid);
+      group.rotation.z = angle;
+      group.userData = { name, kind };
+      modelGroup.add(group);
+      const previewGroup = new THREE.Group();
+      previewGroup.userData = { name: `${name} 分段截面校核`, kind: "sectionPreview", sectionPreview: true };
+      group.add(previewGroup);
+      const previewDepth = Math.max(t * 0.95, mmToModel(28));
+
+      const fillerPattern = fillers.map((_, index) => index % 2 === 0 ? "垂直节点板填板" : "错开横向填板");
+      const fillerOffsets = fillers.map((_, index) => {
+        if (index % 2 === 0) return { y: axisOffset, z: 0 };
+        return { y: axisOffset, z: 0 };
+      });
+      const fillerSpacing = fillerCount > 1 ? usableLength / (fillerCount - 1) : 0;
+      const fillerLayout = fillers.map((x, index) => ({
+        x: x + (index % 2 === 0 ? 0 : (index % 4 === 1 ? -fillerSkew / 2 : fillerSkew / 2)),
+        type: index % 2 === 0 ? "perpendicular" : "staggered-horizontal",
+        offset: fillerOffsets[index],
+        span: fillerSpan,
+        thickness: fillerThickness
+      }));
+      buildAudit.members.push({
+        name,
+        kind,
+        gap,
+        toe: 0,
+        alternateToe: true,
+        axisLocked: true,
+        section: "crossAngle",
+        sideToes: [-1, 1],
+        fillerThickness,
+        fillerCount: fillers.length,
+        fillerPattern,
+        fillerOffsets,
+        fillerLayout,
+        leg,
+        thickness: t,
+        stagger,
+        fillerSkew,
+        fillerSpacing,
+        fillerLimit,
+        singleAngleRadius,
+        axisOffset,
+        fillerInset,
+        fillerClearance,
+        planWidth: 2 * leg,
+        crossRanges: [
+          { yMin: axisOffset, yMax: leg + axisOffset, zSide: 1 },
+          { yMin: -leg + axisOffset, yMax: axisOffset, zSide: -1 }
+        ]
+      });
+
+      const mat = options.mat ?? mats.brace;
+      [
+        { side: 1, ySign: 1, label: "右上角钢" },
+        { side: -1, ySign: -1, label: "左下角钢" }
+      ].forEach(({ side, ySign, label }) => {
+        const zFace = side * (gap / 2 + t / 2);
+        const zOut = side * (gap / 2 + leg / 2);
+        const backY = axisOffset + ySign * leg / 2;
+        const outstandingY = axisOffset + ySign * (t / 2);
+        makeLocalBox(group, `${name} ${label}贴板肢`, kind, [length, leg, t], [0, backY, zFace], mat);
+        makeLocalBox(group, `${name} ${label}伸出肢`, kind, [length, t, leg], [0, outstandingY, zOut], mat);
+        makeSectionPreviewBox(previewGroup, `${name} ${label}贴板肢截面`, [previewDepth, leg, t], [0, backY, zFace], mat, "common");
+        makeSectionPreviewBox(previewGroup, `${name} ${label}伸出肢截面`, [previewDepth, t, leg], [0, outstandingY, zOut], mat, "common");
+      });
+      fillerLayout.forEach(({ x }, index) => {
+        const offset = fillerOffsets[index];
+        if (index % 2 === 0) {
+          makeLocalBox(group, `${name} 垂直节点板填板`, "plate", [0.16, fillerThickness, fillerSpan], [x, offset.y, offset.z], mats.plate);
+          if (index === 0) {
+            makeSectionPreviewBox(previewGroup, `${name} 垂直节点板填板截面`, [previewDepth * 0.72, fillerThickness, fillerSpan], [0, offset.y, offset.z], mats.sectionPlate, "vertical");
+          }
+        } else {
+          makeLocalBox(group, `${name} 错开横向填板`, "plate", [0.16, fillerSpan, fillerThickness], [x, offset.y, offset.z], mats.plate);
+          if (index === 1) {
+            makeSectionPreviewBox(previewGroup, `${name} 错开横向填板截面`, [previewDepth * 0.72, fillerSpan, fillerThickness], [0, offset.y, offset.z], mats.sectionPlate, "horizontal");
+          }
+        }
+      });
+      makeSectionPreviewBox(previewGroup, `${name} 节点板截面`, [previewDepth * 0.8, leg * 2.15, gap], [0, axisOffset, 0], mats.sectionPlate, "gusset");
+      return group;
+    }
+
+    function makeWorkLine(name, from, to) {
+      const geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(from[0], from[1], from[2] ?? 0),
+        new THREE.Vector3(to[0], to[1], to[2] ?? 0)
+      ]);
+      const line = new THREE.Line(
+        geometry,
+        new THREE.LineDashedMaterial({ color: 0x0f172a, dashSize: 0.12, gapSize: 0.08, transparent: true, opacity: 0.35 })
+      );
+      line.computeLineDistances();
+      line.userData = { name, kind: "plate" };
+      modelGroup.add(line);
+      return line;
+    }
+
+    function makeDimension(name, from, to, labelText, labelOffset = [0.08, 0, 0.08]) {
+      const geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(from[0], from[1], from[2] ?? 0.72),
+        new THREE.Vector3(to[0], to[1], to[2] ?? 0.72)
+      ]);
+      const line = new THREE.Line(
+        geometry,
+        new THREE.LineBasicMaterial({ color: 0xb42318, transparent: true, opacity: 0.9 })
+      );
+      line.userData = { name, kind: "plate" };
+      modelGroup.add(line);
+      const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, ((from[2] ?? 0.72) + (to[2] ?? 0.72)) / 2];
+      makeLabel(labelText, [mid[0] + labelOffset[0], mid[1] + labelOffset[1], mid[2] + labelOffset[2]]);
+      return line;
+    }
+
+    function makeLabel(text, position) {
+      const div = document.createElement("div");
+      div.className = "part-label";
+      div.textContent = text;
+      const label = new CSS2DObject(div);
+      label.position.set(position[0], position[1], position[2]);
+      label.visible = state.showLabels;
+      modelGroup.add(label);
+      return label;
+    }
+
+    function makeArrow(name, kind, from, to, mat = mats.force) {
+      const start = new THREE.Vector3(from[0], from[1], from[2]);
+      const end = new THREE.Vector3(to[0], to[1], to[2]);
+      const dir = new THREE.Vector3().subVectors(end, start);
+      const len = dir.length();
+      const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len * 0.78, 16), mat);
+      shaft.position.copy(mid);
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      shaft.castShadow = true;
+      shaft.userData = { name, kind };
+      modelGroup.add(shaft);
+
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.32, 20), mat);
+      cone.position.copy(end);
+      cone.quaternion.copy(shaft.quaternion);
+      cone.castShadow = true;
+      cone.userData = { name, kind };
+      modelGroup.add(cone);
+      return shaft;
+    }
+
+    function makeWeld(name, position, angle, length, zOffset, width = 0.06, depth = 0.035, meta = {}) {
+      const faceSide = Math.sign(zOffset) || 1;
+      const half = length / 2;
+      const halfWidth = width / 2;
+      const zTip = faceSide * depth;
+      const geometry = new THREE.BufferGeometry();
+      const vertices = new Float32Array([
+        -half, -halfWidth, 0,  half, -halfWidth, 0,
+        -half,  halfWidth, 0,  half,  halfWidth, 0,
+        -half, 0, zTip,       half, 0, zTip
+      ]);
+      const indices = [
+        0, 1, 3, 0, 3, 2,
+        0, 4, 5, 0, 5, 1,
+        2, 3, 5, 2, 5, 4,
+        0, 2, 4,
+        1, 5, 3
+      ];
+      geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      const weld = new THREE.Mesh(geometry, state.explodeWelds ? mats.weldHighlight : mats.weld);
+      weld.position.set(position[0], position[1], position[2] + zOffset);
+      weld.rotation.z = angle;
+      weld.castShadow = true;
+      weld.userData = { name, kind: "weld" };
+      modelGroup.add(weld);
+      buildAudit.welds.push({ name, zOffset, width, depth, length, center: [weld.position.x, weld.position.y], angle, ...meta });
+      return weld;
+    }
+
+    function offsetPoint(point, angle, distance) {
+      return [
+        point[0] - Math.sin(angle) * distance,
+        point[1] + Math.cos(angle) * distance,
+        point[2] ?? 0
+      ];
+    }
+
+    function makeWeldPair(name, center, angle, length, plateHalfThickness, lateral = 0) {
+      const weldSize = mmToModel(state.hf);
+      const weldSpread = mmToModel(0.25);
+      [-1, 1].forEach((side) => {
+        const point = offsetPoint(center, angle, lateral);
+        makeWeld(`${name}${side > 0 ? "外侧" : "内侧"}`, point, angle, length, side * (plateHalfThickness + weldSpread), weldSize, weldSize);
+      });
+    }
+
+    function makeWeldOnFace(name, center, angle, length, plateHalfThickness, faceSide, lateral, surfaceOut = null) {
+      const weldSize = mmToModel(state.hf);
+      const contactOffset = surfaceOut ?? mmToModel(0.25);
+      const weldSpread = contactOffset;
+      const point = offsetPoint(center, angle, lateral);
+      return makeWeld(name, point, angle, length, faceSide * (plateHalfThickness + weldSpread), weldSize, weldSize, { faceSide, lateral });
+    }
+
+    function makeAngleWelds(name, center, angle, length, plateHalfThickness, offsets, surfaceOut = 0.085) {
+      [-1, 1].forEach((faceSide) => {
+        offsets.forEach(({ label, lateral }) => {
+          makeWeldOnFace(`${name}${label}${faceSide > 0 ? "外侧" : "内侧"}`, center, angle, length, plateHalfThickness, faceSide, lateral, surfaceOut);
+        });
+      });
+    }
+
+    function makeBolt(name, position, radius = 0.055, depth = 0.16) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, depth, 24), mats.edge);
+      bolt.position.set(position[0], position[1], position[2]);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.castShadow = true;
+      bolt.userData = { name, kind: "splice" };
+      modelGroup.add(bolt);
+      return bolt;
+    }
+
+    function makeSpliceAngleSegment(name, start, end, side, options = {}) {
+      const a = new THREE.Vector3(start[0], start[1], start[2] ?? 0);
+      const b = new THREE.Vector3(end[0], end[1], end[2] ?? 0);
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      const length = a.distanceTo(b);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const leg = options.leg ?? 0.22;
+      const t = options.thickness ?? 0.045;
+      const zBase = options.zBase ?? 0.48;
+      const yBase = options.yBase ?? 0;
+      const toe = options.toe ?? 1;
+      const group = new THREE.Group();
+      group.position.copy(mid);
+      group.rotation.z = angle;
+      group.userData = { name, kind: "splice" };
+      modelGroup.add(group);
+      buildAudit.splices.push({ name, side, toe, leg, thickness: t, zBase, yBase, start, end });
+
+      makeLocalBox(group, `${name} 贴合肢`, "splice", [length, leg, t], [0, yBase, side * zBase], mats.splice);
+      makeLocalBox(group, `${name} 竖肢`, "splice", [length, t, leg], [0, yBase + toe * (leg / 2 - t / 2), side * (zBase + leg / 2 - t / 2)], mats.splice);
+      return group;
+    }
+
+    function makeOutsideSpliceAngle(leftStart, leftEnd, rightStart, rightEnd, plateThick, chordLeg, chordThickness) {
+      const overlap = 1.55;
+      const lift = chordLeg * 0.34;
+      const spliceLeg = 0.22;
+      const spliceThickness = 0.045;
+      const surfaceEps = mmToModel(0.25);
+      const zBase = plateThick / 2 + chordThickness + spliceThickness / 2 + surfaceEps;
+      const yBase = chordLeg / 2 - chordThickness - spliceLeg / 2 - surfaceEps;
+      const interpolateOnLine = (start, end, x) => {
+        const ratio = (x - start[0]) / (end[0] - start[0] || 1);
+        return start[1] + (end[1] - start[1]) * ratio;
+      };
+      const spliceYAt = (x) => {
+        if (x <= 0) return interpolateOnLine(leftStart, leftEnd, x);
+        return interpolateOnLine(rightStart, rightEnd, x);
+      };
+      const ridgeLap = Math.max(0.14, spliceLeg * 0.55);
+      const moveAlong = (from, to, distance) => {
+        const dx = to[0] - from[0];
+        const dy = to[1] - from[1];
+        const len = Math.hypot(dx, dy) || 1;
+        return [from[0] + (dx / len) * distance, from[1] + (dy / len) * distance, 0];
+      };
+      const leftAngleStart = [-overlap, spliceYAt(-overlap) + lift, 0];
+      const ridgePoint = [0, (spliceYAt(-0.02) + spliceYAt(0.02)) / 2 + lift, 0];
+      const rightAngleEnd = [overlap, spliceYAt(overlap) + lift, 0];
+      const leftAngleEnd = moveAlong(ridgePoint, leftAngleStart, -ridgeLap);
+      const rightAngleStart = moveAlong(ridgePoint, rightAngleEnd, -ridgeLap);
+
+      [-1, 1].forEach((side) => {
+        makeSpliceAngleSegment(`连续嵌套拼接角钢左坡脚${side > 0 ? "正面" : "背面"}`, leftAngleStart, leftAngleEnd, side, {
+          leg: spliceLeg,
+          thickness: spliceThickness,
+          zBase,
+          yBase,
+          toe: 1
+        });
+        makeSpliceAngleSegment(`连续嵌套拼接角钢右坡脚${side > 0 ? "正面" : "背面"}`, rightAngleStart, rightAngleEnd, side, {
+          leg: spliceLeg,
+          thickness: spliceThickness,
+          zBase,
+          yBase,
+          toe: 1
+        });
+      });
+
+      const boltXs = [-1.08, -0.68, 0.68, 1.08];
+      const boltYAt = (x) => spliceYAt(x) + lift;
+      [-1, 1].forEach((side) => {
+        boltXs.forEach((x) => makeBolt("拼接角钢螺栓", [x, boltYAt(x) - 0.02, side * zBase], 0.048, 0.13));
+      });
+    }
+
+    function buildModel() {
+      disposeGroup(modelGroup);
+      scene.remove(modelGroup);
+      modelGroup = new THREE.Group();
+      buildAudit = { members: [], welds: [], splices: [], planBodies: [], components: [] };
+      scene.add(modelGroup);
+
+      const roofSlope = degToRad(Math.max(0, state.chordSlope));
+      const brace = degToRad(state.braceAngle);
+      const plateLen = mmToModel(state.plateLength);
+      const plateHeight = mmToModel(state.plateHeight);
+      const plateThick = mmToModel(state.plateThick);
+      const angleGap = plateThick;
+      const plateHalf = plateThick / 2;
+      const constructionGap = mmToModel(state.constructionGap);
+      const lowerMode = state.type === "lower";
+      const spliceMode = state.type === "splice";
+      const chordY0 = lowerMode ? -0.95 : 1.05;
+      const chordToe = lowerMode ? -1 : 1;
+      const chordLeg = 0.42;
+      const braceLeg = 0.34;
+      const chordThickness = 0.08;
+      const braceThickness = 0.07;
+      const crossStagger = Math.max(braceThickness * 0.85, mmToModel(14));
+      const crossAxisOffset = 0;
+      const crossFillerSkew = mmToModel(state.webSkew);
+      const crossPlanWidth = 2 * braceLeg;
+      const chordRun = 4.3;
+      const spliceGap = spliceMode ? Math.max(mmToModel(5), 0.12) : 0;
+      const trimClear = constructionGap + braceLeg * 0.95;
+      const topPlateClear = chordLeg * 0.65;
+
+      const chordAxisYAt = (x) => {
+        if (lowerMode) return chordY0;
+        if (spliceMode) return chordY0 - Math.tan(roofSlope) * Math.max(Math.abs(x) - spliceGap / 2, 0);
+        return chordY0 - Math.tan(roofSlope) * x;
+      };
+
+      const chordBoundaryYAt = (x) => chordAxisYAt(x);
+
+      const leftChordStart = v2(-chordRun, chordAxisYAt(-chordRun));
+      const leftChordEnd = spliceMode ? v2(-spliceGap / 2, chordAxisYAt(-spliceGap / 2)) : v2(chordRun, chordAxisYAt(chordRun));
+      const rightChordStart = v2(spliceGap / 2, chordAxisYAt(spliceGap / 2));
+      const rightChordEnd = v2(chordRun, chordAxisYAt(chordRun));
+
+      const gapSign = lowerMode ? 1 : -1;
+      const workPoint2 = v2(0, chordAxisYAt(0));
+      const leftDir = lowerMode ? v2(-Math.cos(brace), Math.sin(brace)) : v2(-Math.cos(brace), -Math.sin(brace));
+      const rightDir = lowerMode ? v2(Math.cos(brace), Math.sin(brace)) : v2(Math.cos(brace), -Math.sin(brace));
+      const verticalDir = v2(0, gapSign);
+      const webIncludedAngle = Math.abs(Math.PI / 2 - brace);
+      const chordWebIncludedAngle = lowerMode ? brace : Math.abs(brace - roofSlope);
+      const webWebRetreat = (braceLeg * 0.5 + crossPlanWidth * 0.5 + constructionGap) / Math.max(2 * Math.sin(webIncludedAngle / 2), 0.12);
+      const chordWebRetreat = (braceLeg * 0.5 + chordLeg * 0.5 + constructionGap) / Math.max(Math.sin(chordWebIncludedAngle), 0.18);
+      const webStartClear = Math.max(
+        constructionGap + chordLeg * 0.54,
+        (chordLeg * 0.42 + constructionGap + braceThickness * 0.55) / Math.max(Math.sin(brace), 0.45),
+        webWebRetreat,
+        chordWebRetreat
+      );
+      const webLength = Math.max(2.05, Math.min(2.55, plateHeight * 0.95 + 0.45));
+      const verticalLength = Math.max(1.75, Math.min(2.25, plateHeight * 0.82 + 0.35));
+      const leftNear = add2(workPoint2, mul2(unit2(leftDir), webStartClear));
+      const rightNear = add2(workPoint2, mul2(unit2(rightDir), webStartClear));
+      const leftFar = add2(workPoint2, mul2(unit2(leftDir), webStartClear + webLength));
+      const rightFar = add2(workPoint2, mul2(unit2(rightDir), webStartClear + webLength));
+      const verticalStartClear = Math.max(constructionGap + chordLeg * 0.54, webWebRetreat);
+      const verticalNear = add2(workPoint2, mul2(verticalDir, verticalStartClear));
+      const verticalFar = add2(workPoint2, mul2(verticalDir, verticalStartClear + verticalLength));
+
+      const halfPlate = plateLen / 2;
+      const edgeClear = lowerMode ? -0.018 : 0.018;
+      const plateAngle = lowerMode ? 0 : (spliceMode ? 0 : -roofSlope);
+      const plateU = v2(Math.cos(plateAngle), Math.sin(plateAngle));
+      const plateN = normalLeft(plateU);
+      const edgeCenter = v2(0, chordBoundaryYAt(0) + edgeClear);
+      const plateCenter = lowerMode
+        ? add2(edgeCenter, mul2(plateN, plateHeight / 2))
+        : add2(edgeCenter, mul2(plateN, -plateHeight / 2));
+      const chamfer = Math.max(mmToModel(20), 0.055);
+      const rectPoint = (lx, ly) => add2(plateCenter, add2(mul2(plateU, lx), mul2(plateN, ly)));
+      const hx = halfPlate;
+      const hy = plateHeight / 2;
+      const gussetPoints = [
+        rectPoint(-hx + chamfer, -hy),
+        rectPoint(hx - chamfer, -hy),
+        rectPoint(hx, -hy + chamfer),
+        rectPoint(hx, hy - chamfer),
+        rectPoint(hx - chamfer, hy),
+        rectPoint(-hx + chamfer, hy),
+        rectPoint(-hx, hy - chamfer),
+        rectPoint(-hx, -hy + chamfer)
+      ].map((point) => [point.x, point.y]);
+
+      makePlate("节点板", gussetPoints, plateThick, mats.plate);
+      const plateCenterY = gussetPoints.reduce((sum, point) => sum + point[1], 0) / gussetPoints.length;
+      makeWorkLine("节点板中心线", xy(rectPoint(0, -plateHeight * 0.28), plateHalf + 0.02), xy(rectPoint(0, plateHeight * 0.28), plateHalf + 0.02));
+
+      if (spliceMode) {
+        makeDoubleAngleSegment("左上弦双角钢", "chord", xy(leftChordStart), xy(leftChordEnd), {
+          leg: chordLeg,
+          thickness: chordThickness,
+          gap: angleGap,
+          toe: chordToe,
+          alternateToe: false,
+          centroidOffset: 0,
+          mat: mats.chord,
+          fillers: [-1.2, 1.0],
+          fillerThickness: plateThick
+        });
+        makeDoubleAngleSegment("右上弦双角钢", "chord", xy(rightChordStart), xy(rightChordEnd), {
+          leg: chordLeg,
+          thickness: chordThickness,
+          gap: angleGap,
+          toe: chordToe,
+          alternateToe: false,
+          centroidOffset: 0,
+          mat: mats.chord,
+          fillers: [-1.0, 1.2],
+          fillerThickness: plateThick
+        });
+        makeOutsideSpliceAngle(xy(leftChordStart), xy(leftChordEnd), xy(rightChordStart), xy(rightChordEnd), plateThick, chordLeg, chordThickness);
+      } else {
+        makeDoubleAngleSegment(lowerMode ? "下弦双角钢" : "上弦双角钢", "chord", xy(leftChordStart), xy(leftChordEnd), {
+          leg: chordLeg,
+          thickness: chordThickness,
+          gap: angleGap,
+          toe: chordToe,
+          alternateToe: false,
+          centroidOffset: 0,
+          mat: mats.chord,
+          fillers: [-2.2, 2.2],
+          fillerThickness: plateThick
+        });
+      }
+
+      const leftBraceToe = lowerMode ? -1 : 1;
+      const rightBraceToe = lowerMode ? -1 : 1;
+      makeDoubleAngleSegment("左腹杆双角钢", "brace", xy(leftNear), xy(leftFar), {
+        leg: braceLeg,
+        thickness: braceThickness,
+        gap: angleGap,
+        toe: leftBraceToe,
+        axisLocked: true,
+        alternateToe: false,
+        centroidOffset: 0,
+        mat: mats.brace,
+        fillers: [-0.75, 0.75],
+        fillerThickness: plateThick
+      });
+      makeDoubleAngleSegment("右腹杆双角钢", "brace", xy(rightNear), xy(rightFar), {
+        leg: braceLeg,
+        thickness: braceThickness,
+        gap: angleGap,
+        toe: rightBraceToe,
+        axisLocked: true,
+        alternateToe: false,
+        centroidOffset: 0,
+        mat: mats.brace,
+        fillers: [-0.75, 0.75],
+        fillerThickness: plateThick
+      });
+      makeCrossAngleSegment("竖腹杆十字形双角钢", "brace", xy(verticalNear), xy(verticalFar), {
+        leg: braceLeg,
+        thickness: braceThickness,
+        gap: angleGap,
+        mat: mats.brace,
+        fillerCount: 5,
+        fillerThickness: plateThick,
+        fillerInset: mmToModel(12),
+        stagger: crossStagger,
+        fillerSkew: crossFillerSkew,
+        axisOffset: crossAxisOffset
+      });
+
+      const leftWeldPoint = add2(workPoint2, mul2(unit2(leftDir), webStartClear + Math.min(0.88, webLength * 0.42)));
+      const rightWeldPoint = add2(workPoint2, mul2(unit2(rightDir), webStartClear + Math.min(0.88, webLength * 0.42)));
+      const verticalWeldPoint = add2(workPoint2, mul2(verticalDir, verticalStartClear + Math.min(0.82, verticalLength * 0.45)));
+      const leftWeldCenter = [leftWeldPoint.x, leftWeldPoint.y, 0];
+      const rightWeldCenter = [rightWeldPoint.x, rightWeldPoint.y, 0];
+      const leftBraceAngle = Math.atan2(leftFar.y - leftNear.y, leftFar.x - leftNear.x);
+      const rightBraceAngle = Math.atan2(rightFar.y - rightNear.y, rightFar.x - rightNear.x);
+      const weldCenterInset = mmToModel(state.hf) * 0.5;
+      const braceWeldEdge = braceLeg / 2 - weldCenterInset;
+      const chordWeldEdge = chordLeg / 2 - weldCenterInset;
+      const weldRootClearance = mmToModel(0.25);
+      const braceWeldSurface = weldRootClearance;
+      const chordWeldSurface = weldRootClearance;
+      const targetWeldLength = mmToModel(state.lw);
+      const braceWeldLength = Math.min(targetWeldLength, webLength * 0.72);
+      const verticalWeldLength = Math.min(targetWeldLength, verticalLength * 0.72);
+      const weldOffsets = (toe, edge) => [
+        { label: "肢背焊缝", lateral: toe * edge },
+        { label: "肢尖焊缝", lateral: -toe * edge }
+      ];
+      makeAngleWelds("左腹杆", leftWeldCenter, leftBraceAngle, braceWeldLength, plateHalf, weldOffsets(leftBraceToe, braceWeldEdge), braceWeldSurface);
+      makeAngleWelds("右腹杆", rightWeldCenter, rightBraceAngle, braceWeldLength, plateHalf, weldOffsets(rightBraceToe, braceWeldEdge), braceWeldSurface);
+      const verticalWeldAngle = lowerMode ? Math.PI / 2 : -Math.PI / 2;
+      const weldEdgeClear = weldCenterInset;
+      [
+        { faceSide: 1, labels: [["内边焊缝", crossAxisOffset + weldEdgeClear], ["外边焊缝", crossAxisOffset + braceLeg - weldEdgeClear]] },
+        { faceSide: -1, labels: [["内边焊缝", crossAxisOffset - weldEdgeClear], ["外边焊缝", crossAxisOffset - braceLeg + weldEdgeClear]] }
+      ].forEach(({ faceSide, labels }) => {
+        labels.forEach(([label, lateral]) => {
+          makeWeldOnFace(`竖腹杆${label}${faceSide > 0 ? "正面" : "背面"}`, [verticalWeldPoint.x, verticalWeldPoint.y, 0], verticalWeldAngle, verticalWeldLength, plateHalf, faceSide, lateral, braceWeldSurface);
+        });
+      });
+      if (!spliceMode) {
+        const chordAngle = Math.atan2(leftChordEnd.y - leftChordStart.y, leftChordEnd.x - leftChordStart.x);
+        const chordWeldLength = Math.min(targetWeldLength, plateLen * 0.78);
+        const chordEdgeOffsets = [
+          { label: "贴板肢内边焊缝", lateral: chordToe * weldCenterInset },
+          { label: "贴板肢外边焊缝", lateral: chordToe * (chordLeg - weldCenterInset) }
+        ];
+        [-1, 1].forEach((faceSide) => {
+          chordEdgeOffsets.forEach(({ label, lateral }) => {
+            makeWeldOnFace(`弦杆${label}${faceSide > 0 ? "外侧" : "内侧"}`, [0, chordAxisYAt(0), 0], chordAngle, chordWeldLength, plateHalf, faceSide, lateral, chordWeldSurface);
+          });
+        });
+      }
+
+      const workPoint = xy(workPoint2, 0.02);
+      const leftWorkFar = add2(workPoint2, mul2(unit2(leftDir), webStartClear + webLength + 0.35));
+      const rightWorkFar = add2(workPoint2, mul2(unit2(rightDir), webStartClear + webLength + 0.35));
+      const verticalWorkFar = add2(workPoint2, mul2(verticalDir, verticalStartClear + verticalLength + 0.3));
+      makeWorkLine("左腹杆形心线", xy(leftWorkFar, 0.02), workPoint);
+      makeWorkLine("右腹杆形心线", xy(rightWorkFar, 0.02), workPoint);
+      makeWorkLine("竖腹杆形心线", xy(verticalWorkFar, 0.02), workPoint);
+      makeWorkLine("左弦杆形心线", xy(leftChordStart, 0.02), xy(leftChordEnd, 0.02));
+      if (spliceMode) makeWorkLine("右弦杆形心线", xy(rightChordStart, 0.02), xy(rightChordEnd, 0.02));
+      const rightGapStart = add2(workPoint2, mul2(unit2(rightDir), webStartClear - constructionGap));
+      const rightGapEnd = add2(workPoint2, mul2(unit2(rightDir), webStartClear));
+      const toeClearCenter = add2(leftWeldPoint, mul2(normalLeft(unit2(leftDir)), lowerMode ? -0.18 : 0.18));
+      const toeClearStart = add2(toeClearCenter, mul2(unit2(leftDir), -0.22));
+      const toeClearEnd = add2(toeClearCenter, mul2(unit2(leftDir), 0.22));
+      makeDimension("构造间隙a", xy(rightGapStart, 0.78), xy(rightGapEnd, 0.78), `a=${state.constructionGap}mm`, [0.18, gapSign * 0.16, 0.1]);
+      makeDimension("焊趾净距", xy(toeClearStart, 0.88), xy(toeClearEnd, 0.88), `焊趾净距≥${state.weldToeClearance}mm`, [-0.12, gapSign * 0.18, 0.12]);
+
+      const arrowY = lowerMode ? chordY0 - 0.5 : chordAxisYAt(0) + 0.5;
+      makeArrow("N1 轴力", "force", [-4.8, arrowY, 0.05], [-3.55, arrowY, 0.05], mats.force);
+      makeArrow("N2 轴力", "force", [4.8, arrowY, 0.05], [3.55, arrowY, 0.05], mats.force);
+      if (!lowerMode) {
+        makeArrow("P 竖向节点力", "force", [0, chordAxisYAt(0) + 1.5, 0.05], [0, chordAxisYAt(0) + 0.32, 0.05], mats.pforce);
+      }
+
+      makeLabel(lowerMode ? "下弦双角钢" : "上弦双角钢", [-3.0, chordAxisYAt(-3) + 0.38 * chordToe, 0.52]);
+      makeLabel("中间节点板", [0.35, plateCenterY, 0.34]);
+      makeLabel("腹杆双角钢", [rightFar.x - 0.65, rightFar.y, 0.5]);
+      makeLabel("贴板肢焊缝", [rightWeldPoint.x + 0.26, rightWeldPoint.y + gapSign * 0.06, 0.62]);
+      if (spliceMode) makeLabel("同向嵌套拼接角钢（屋脊折角）", [1.08, chordAxisYAt(1.0) - 0.22, 0.92]);
+
+      const chordMembers = buildAudit.members.filter((member) => member.kind === "chord");
+      const braceMembers = buildAudit.members.filter((member) => member.kind === "brace");
+      const slopedBraceMembers = braceMembers.filter((member) => member.name.includes("左腹杆") || member.name.includes("右腹杆"));
+      const verticalBraceMember = braceMembers.find((member) => member.name.includes("竖腹杆"));
+      const maxContactGapMm = Math.max(0, ...[...chordMembers, ...braceMembers].map((member) => Math.abs(member.gap - plateThick) * 500));
+      const slopedSameDirection = slopedBraceMembers.length === 2 && slopedBraceMembers.every((member) =>
+        member.alternateToe === false && member.sideToes.length === 2 && member.sideToes[0] === member.sideToes[1] && member.fillerCount >= 2
+      );
+      const verticalCross = Boolean(verticalBraceMember) &&
+        verticalBraceMember.section === "crossAngle" &&
+        verticalBraceMember.alternateToe === true &&
+        verticalBraceMember.sideToes.length === 2 &&
+        verticalBraceMember.sideToes[0] === -verticalBraceMember.sideToes[1] &&
+        verticalBraceMember.fillerCount >= 5 &&
+        verticalBraceMember.fillerPattern?.every((item, index) => item === (index % 2 === 0 ? "垂直节点板填板" : "错开横向填板")) &&
+        verticalBraceMember.crossRanges?.length === 2 &&
+        verticalBraceMember.crossRanges.some((range) => range.zSide > 0 && range.yMin >= verticalBraceMember.axisOffset - 1e-9) &&
+        verticalBraceMember.crossRanges.some((range) => range.zSide < 0 && range.yMax <= verticalBraceMember.axisOffset + 1e-9) &&
+        Math.abs(verticalBraceMember.fillerThickness - plateThick) <= 1e-9;
+      const horizontalCrossFillers = verticalBraceMember?.fillerLayout?.filter((item) => item.type === "staggered-horizontal") ?? [];
+      const perpendicularCrossFillers = verticalBraceMember?.fillerLayout?.filter((item) => item.type === "perpendicular") ?? [];
+      const fillerThicknessMatchesPlate = Boolean(verticalBraceMember) &&
+        verticalBraceMember.fillerLayout?.every((filler) => Math.abs(filler.thickness - plateThick) <= 1e-9);
+      const crossFillersAvoidGusset = Boolean(verticalBraceMember) &&
+        verticalBraceMember.fillerLayout?.every((filler, index, list) =>
+          list.findIndex((candidate) => Math.abs(candidate.x - filler.x) <= mmToModel(5)) === index
+        ) &&
+        horizontalCrossFillers.every((filler) => Math.abs(filler.offset.z) <= 1e-9 && Math.abs(filler.offset.y - verticalBraceMember.axisOffset) <= 1e-9) &&
+        perpendicularCrossFillers.every((filler) => Math.abs(filler.offset.z) <= 1e-9 && Math.abs(filler.offset.y - verticalBraceMember.axisOffset) <= 1e-9);
+      const crossFillerSpacingByCode = Boolean(verticalBraceMember) &&
+        verticalBraceMember.fillerSpacing <= verticalBraceMember.fillerLimit + 1e-9 &&
+        verticalBraceMember.fillerCount >= 3;
+      const crossAxisRemainsOnWorkLine = Boolean(verticalBraceMember) && Math.abs(verticalBraceMember.axisOffset) <= 1e-9;
+      const crossHorizontalFillersOnBackLeg = Boolean(verticalBraceMember) &&
+        horizontalCrossFillers.every((filler) => {
+          const upperRange = verticalBraceMember.crossRanges?.find((candidate) => candidate.zSide > 0);
+          const lowerRange = verticalBraceMember.crossRanges?.find((candidate) => candidate.zSide < 0);
+          if (!upperRange || !lowerRange) return false;
+          const yMin = filler.offset.y - filler.span / 2;
+          const yMax = filler.offset.y + filler.span / 2;
+          const inset = verticalBraceMember.fillerInset ?? 0;
+          return yMin >= lowerRange.yMin + inset - 1e-9 && yMax <= upperRange.yMax - inset + 1e-9;
+        });
+      const verticalRealComponents = buildAudit.components.filter((component) =>
+        component.member === "竖腹杆十字形双角钢" && !component.sectionPreview && (component.kind === "brace" || component.kind === "plate")
+      );
+      const verticalPreviewComponents = buildAudit.components.filter((component) =>
+        component.member === "竖腹杆十字形双角钢" && component.sectionPreview
+      );
+      const sectionSignature = (component) => [
+        component.kind === "sectionPreview" ? "preview" : component.kind,
+        component.name.replace("截面", "").replace(/竖腹杆十字形双角钢 /, ""),
+        component.size[1].toFixed(6),
+        component.size[2].toFixed(6),
+        component.pos[1].toFixed(6),
+        component.pos[2].toFixed(6)
+      ].slice(1).join("|");
+      const signatureCounts = (components) => components.reduce((map, component) => {
+        const signature = sectionSignature(component);
+        map.set(signature, (map.get(signature) ?? 0) + 1);
+        return map;
+      }, new Map());
+      const realSectionSignatures = signatureCounts(verticalRealComponents);
+      const previewSectionSignatures = signatureCounts(verticalPreviewComponents);
+      const previewCuts = new Set(verticalPreviewComponents.map((component) => component.sectionCut));
+      const commonPreviewCount = verticalPreviewComponents.filter((component) => component.sectionCut === "common").length;
+      const sectionPreviewMatchesReal =
+        previewCuts.has("horizontal") &&
+        previewCuts.has("vertical") &&
+        previewCuts.has("gusset") &&
+        commonPreviewCount >= 4 &&
+        verticalRealComponents.length >= verticalPreviewComponents.filter((component) => component.sectionCut !== "gusset").length;
+      const planGapPairs = [];
+      for (let i = 0; i < buildAudit.planBodies.length; i++) {
+        for (let j = i + 1; j < buildAudit.planBodies.length; j++) {
+          const a = buildAudit.planBodies[i];
+          const b = buildAudit.planBodies[j];
+          if (a.member === b.member) continue;
+          if (spliceMode && a.kind === "chord" && b.kind === "chord") continue;
+          const closest = polygonClosestPoints(a.corners, b.corners);
+          planGapPairs.push({ a: a.member, b: b.member, distance: closest.distance, pointA: closest.a, pointB: closest.b });
+        }
+      }
+      const minPlanGapPair = planGapPairs.reduce((best, item) => item.distance < best.distance ? item : best, { a: "", b: "", distance: Infinity });
+      const minPlanGapMm = Number.isFinite(minPlanGapPair.distance) ? minPlanGapPair.distance * 500 : Infinity;
+      const pairGapMm = (first, second) => {
+        const pairDistances = planGapPairs
+          .filter((item) => (item.a === first && item.b === second) || (item.a === second && item.b === first))
+          .map((item) => item.distance * 500);
+        return pairDistances.length ? Math.min(...pairDistances) : Infinity;
+      };
+      const webPairGaps = [
+        { label: "左斜-竖腹", value: pairGapMm("左腹杆双角钢", "竖腹杆十字形双角钢") },
+        { label: "竖腹-右斜", value: pairGapMm("竖腹杆十字形双角钢", "右腹杆双角钢") },
+        { label: "左斜-右斜", value: pairGapMm("左腹杆双角钢", "右腹杆双角钢") }
+      ];
+      const minWebPairGapMm = Math.min(...webPairGaps.map((item) => item.value));
+      if (Number.isFinite(minPlanGapPair.distance) && minPlanGapPair.pointA && minPlanGapPair.pointB) {
+        makeDimension("最小实体净距", xy({ x: minPlanGapPair.pointA[0], y: minPlanGapPair.pointA[1] }, 0.92), xy({ x: minPlanGapPair.pointB[0], y: minPlanGapPair.pointB[1] }, 0.92), `min=${minPlanGapMm.toFixed(1)}mm`, [0.12, gapSign * 0.14, 0.08]);
+      }
+      const maxWeldRootMm = Math.max(0, ...buildAudit.welds.map((weld) => Math.abs(Math.abs(weld.zOffset) - plateHalf) * 500));
+      const maxWeldLegMm = Math.max(0, ...buildAudit.welds.flatMap((weld) => [weld.width, weld.depth]).map((value) => value * 500));
+      const maxWeldLengthMm = Math.max(0, ...buildAudit.welds.map((weld) => weld.length * 500));
+      const weldTargetNames = (weldName) => {
+        if (weldName.startsWith("左腹杆")) return ["左腹杆双角钢"];
+        if (weldName.startsWith("右腹杆")) return ["右腹杆双角钢"];
+        if (weldName.startsWith("竖腹杆")) return ["竖腹杆十字形双角钢"];
+        if (weldName.startsWith("弦杆")) return lowerMode ? ["下弦双角钢"] : ["上弦双角钢"];
+        return [];
+      };
+      const memberByName = new Map(buildAudit.members.map((member) => [member.name, member]));
+      const weldEdgeErrors = buildAudit.welds.map((weld) => {
+        if (typeof weld.lateral !== "number") return 0;
+        const target = weldTargetNames(weld.name).map((targetName) => memberByName.get(targetName)).find(Boolean);
+        if (!target) return 0;
+        const faceSide = Math.sign(weld.faceSide || weld.zOffset) || 1;
+        const ranges = (target.section === "crossAngle" ? target.crossRanges : target.backLegRanges) ?? [];
+        const faceRanges = ranges.filter((range) => Math.sign(range.zSide || faceSide) === faceSide);
+        if (!faceRanges.length) return 0;
+        const distanceToEdge = Math.min(...faceRanges.flatMap((range) => [
+          Math.abs(weld.lateral - range.yMin),
+          Math.abs(weld.lateral - range.yMax)
+        ]));
+        return Math.abs(distanceToEdge - weld.width / 2);
+      });
+      const weldAttachmentDistances = buildAudit.welds.map((weld) => {
+        const targetNames = weldTargetNames(weld.name);
+        const targetBodies = buildAudit.planBodies.filter((body) => targetNames.includes(body.member));
+        if (!targetBodies.length) return 0;
+        const ux = Math.cos(weld.angle);
+        const uy = Math.sin(weld.angle);
+        const samples = [-0.45, 0, 0.45].map((factor) => [
+          weld.center[0] + ux * weld.length * factor,
+          weld.center[1] + uy * weld.length * factor
+        ]);
+        return Math.max(...samples.map((sample) => Math.min(...targetBodies.map((body) => pointPolygonDistance(sample, body.corners)))));
+      });
+      const maxWeldAttachMm = Math.max(0, ...weldAttachmentDistances.map((distance) => distance * 500));
+      const maxWeldEdgeErrorMm = Math.max(0, ...weldEdgeErrors.map((distance) => distance * 500));
+      const spliceSameDirection = !spliceMode || (buildAudit.splices.length >= 2 && buildAudit.splices.every((splice) => splice.toe === chordToe));
+      const maxSpliceNestMm = !spliceMode ? 0 : Math.max(0, ...buildAudit.splices.flatMap((splice) => {
+        const nestedHorizontalFace = Math.abs((splice.zBase - splice.thickness / 2) - (plateHalf + chordThickness)) * 500;
+        const nestedVerticalFace = Math.abs((splice.yBase + splice.leg / 2) - (chordLeg / 2 - chordThickness)) * 500;
+        return [nestedHorizontalFace, nestedVerticalFace];
+      }));
+      const maxSpliceRidgeGapMm = !spliceMode ? 0 : Math.max(0, ...[-1, 1].map((side) => {
+        const sideSplices = buildAudit.splices.filter((splice) => splice.side === side);
+        const leftSplice = sideSplices.find((splice) => splice.name.includes("左坡脚"));
+        const rightSplice = sideSplices.find((splice) => splice.name.includes("右坡脚"));
+        if (!leftSplice || !rightSplice) return Infinity;
+        const leftMaxX = Math.max(leftSplice.start[0], leftSplice.end[0]);
+        const rightMinX = Math.min(rightSplice.start[0], rightSplice.end[0]);
+        return Math.max(0, rightMinX - leftMaxX) * 500;
+      }));
+      const minSpliceRidgeLapMm = !spliceMode ? Infinity : Math.min(...[-1, 1].map((side) => {
+        const sideSplices = buildAudit.splices.filter((splice) => splice.side === side);
+        const leftSplice = sideSplices.find((splice) => splice.name.includes("左坡脚"));
+        const rightSplice = sideSplices.find((splice) => splice.name.includes("右坡脚"));
+        if (!leftSplice || !rightSplice) return -Infinity;
+        const leftMaxX = Math.max(leftSplice.start[0], leftSplice.end[0]);
+        const rightMinX = Math.min(rightSplice.start[0], rightSplice.end[0]);
+        return Math.max(0, leftMaxX - rightMinX) * 500;
+      }));
+      const chordRidgeOpeningMm = !spliceMode ? Infinity : spliceGap * 500;
+      const auditItems = [
+        {
+          level: auditLevel(maxContactGapMm <= 0.01),
+          text: `双角钢贴板肢与节点板接触：实测最大理论间隙 ${maxContactGapMm.toFixed(2)}mm。`
+        },
+        {
+          level: auditLevel(slopedSameDirection),
+          text: `斜腹杆截面同向：实际生成 ${slopedBraceMembers.length} 根斜腹杆，每根两侧角钢同向并设置填板，未使用十字形一正一反。`
+        },
+        {
+          level: auditLevel(verticalCross),
+          text: `中间腹杆截面：两根 L 角钢位于对角象限，一根右上、一根左下；只有中间腹杆一正一反，斜腹杆不反扣。`
+        },
+        {
+          level: auditLevel(crossAxisRemainsOnWorkLine),
+          text: `中间腹杆形心线：十字填板错开只改变填板沿杆长位置，腹杆截面不整体偏离工作线。`
+        },
+        {
+          level: auditLevel(fillerThicknessMatchesPlate && crossFillersAvoidGusset),
+          text: `十字腹杆填板分段：填板厚度=${(verticalBraceMember?.fillerThickness * 500 || 0).toFixed(0)}mm 与节点板一致；横填板、竖填板沿杆长交错，不与节点板放在同一截面叠加。`
+        },
+        {
+          level: auditLevel(crossFillerSpacingByCode),
+          text: `填板规范间距：按 GB 50017-2017 第7.2.6条，压杆填板间距≤40i；当前间距 ${(verticalBraceMember?.fillerSpacing * 500 || 0).toFixed(0)}mm ≤ ${(verticalBraceMember?.fillerLimit * 500 || 0).toFixed(0)}mm。`
+        },
+        {
+          level: auditLevel(crossHorizontalFillersOnBackLeg),
+          text: `错开填板贴肢背：横向错开填板均落在对应角钢贴板肢宽面内，未接到肢尖窄边。`
+        },
+        {
+          level: auditLevel(sectionPreviewMatchesReal),
+          text: `腹杆底视截面：已分离横填板、竖填板、节点板三种切片，避免把不同杆长位置的构造叠在一个截面。`
+        },
+        {
+          level: auditLevel(minPlanGapMm >= state.constructionGap - 0.01),
+          text: `节点板平面内构造间隙：不同杆件角钢实体最小净距 ${Number.isFinite(minPlanGapMm) ? minPlanGapMm.toFixed(1) : "∞"}mm，控制对为 ${minPlanGapPair.a || "-"} / ${minPlanGapPair.b || "-"}。`
+        },
+        {
+          level: auditLevel(minWebPairGapMm >= state.constructionGap - 0.01),
+          text: `三杆件实体净距：${webPairGaps.map((item) => `${item.label} ${Number.isFinite(item.value) ? item.value.toFixed(1) : "∞"}mm`).join("，")}，均按 a=${state.constructionGap}mm 校核。`
+        },
+        {
+          level: auditLevel(maxWeldRootMm <= 0.3),
+          text: `焊缝根部贴板面：实测最大离板面 ${maxWeldRootMm.toFixed(2)}mm，仅保留渲染避闪量。`
+        },
+        {
+          level: auditLevel(maxWeldEdgeErrorMm <= 0.5),
+          text: `焊缝贴贴板肢边界：焊缝中心距目标贴板肢边缘约 hf/2，最大偏差 ${maxWeldEdgeErrorMm.toFixed(2)}mm。`
+        },
+        {
+          level: auditLevel(maxWeldAttachMm <= 1),
+          text: `焊缝贴构件边：焊缝投影落在对应角钢贴板肢内，最大偏离 ${maxWeldAttachMm.toFixed(2)}mm。`
+        },
+        {
+          level: auditLevel(Math.abs(maxWeldLegMm - state.hf) <= 0.01),
+          text: `焊脚尺寸随动：三角焊缝腿长 ${maxWeldLegMm.toFixed(0)}mm = hf ${state.hf}mm。`
+        },
+        {
+          level: auditLevel(maxWeldLengthMm <= state.lw + 0.01),
+          text: `焊缝长度随动：当前最大实体焊缝 ${maxWeldLengthMm.toFixed(0)}mm，不超过 lw ${state.lw}mm。`
+        },
+        {
+          level: auditLevel(state.constructionGap >= requiredConstructionGap()),
+          text: `构造间隙 a=${state.constructionGap}mm，当前荷载要求不小于 ${requiredConstructionGap()}mm。`
+        },
+        {
+          level: auditLevel(gussetPoints.length === 8),
+          text: `节点板外形：矩形板四角切脚，不生成复杂畸形多边形。`
+        }
+      ];
+      if (spliceMode) {
+        auditItems.push({
+          level: auditLevel(spliceSameDirection),
+          text: `拼接角钢方向：实际生成 ${buildAudit.splices.length} 段，均与上弦角钢同向。`
+        });
+        auditItems.push({
+          level: auditLevel(maxSpliceNestMm <= 0.3),
+          text: `拼接角钢嵌入上弦内凹槽：大角钢包小角钢，最大嵌套避闪量 ${maxSpliceNestMm.toFixed(2)}mm。`
+        });
+        auditItems.push({
+          level: auditLevel(maxSpliceRidgeGapMm <= 0.01),
+          text: `拼接角钢屋脊连续：上弦断开，绿色组合角钢在折角处闭合不断开，实测中心缝 ${Number.isFinite(maxSpliceRidgeGapMm) ? maxSpliceRidgeGapMm.toFixed(2) : "∞"}mm。`
+        });
+        auditItems.push({
+          level: auditLevel(minSpliceRidgeLapMm >= 25 && chordRidgeOpeningMm >= 5),
+          text: `拼接与上弦断缝：绿色拼接角钢屋脊搭接 ${Number.isFinite(minSpliceRidgeLapMm) ? minSpliceRidgeLapMm.toFixed(1) : "-"}mm，上弦端部断缝 ${chordRidgeOpeningMm.toFixed(1)}mm。`
+        });
+      }
+      window.__steelAudit = { members: buildAudit.members, welds: buildAudit.welds, splices: buildAudit.splices, planBodies: buildAudit.planBodies, components: buildAudit.components, planGap: { minPlanGapMm, minPlanGapPair }, plateHalf };
+      renderGeometryAudit(auditItems);
+
+      updateLabelsVisibility();
+      applySectionVisibility(state.activeView.startsWith("web"));
+      updateViewBadge();
+    }
+
+    function updateLabelsVisibility() {
+      modelGroup.traverse((obj) => {
+        if (obj.isCSS2DObject) obj.visible = state.showLabels;
+      });
+    }
+
+    function updateViewBadge() {
+      const text = {
+        lower: "当前：下弦一般节点",
+        upper: "当前：上弦一般节点",
+        splice: "当前：上弦拼接节点"
+      }[state.type];
+      ui.viewBadge.textContent = text;
+    }
+
+    function renderGeometryAudit(items) {
+      ui.geometryAudit.replaceChildren();
+      items.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = `audit-item ${item.level}`;
+        const dot = document.createElement("span");
+        dot.className = "audit-dot";
+        const text = document.createElement("span");
+        text.textContent = item.text;
+        row.append(dot, text);
+        ui.geometryAudit.append(row);
+      });
+    }
+
+    function auditLevel(ok, warn = false) {
+      if (ok) return "ok";
+      return warn ? "warn" : "bad";
+    }
+
+    function updateCalculations() {
+      const deltaN = Math.abs(state.n2 - state.n1);
+      const moment = deltaN * state.ecc / 1000;
+      const tau = (deltaN * 1000) / (2 * 0.7 * state.hf * state.lw);
+      const sigma = (6 * moment * 1_000_000) / (2 * 0.7 * state.hf * state.lw * state.lw);
+      const combined = Math.sqrt(Math.pow(sigma / state.beta, 2) + Math.pow(tau, 2));
+      const ratio = combined / state.fw;
+
+      ui.metricDeltaN.textContent = `${deltaN.toFixed(0)} kN`;
+      ui.metricMoment.textContent = `${moment.toFixed(1)} kN·m`;
+      ui.metricStress.textContent = `${combined.toFixed(1)} MPa`;
+      ui.metricRatio.textContent = ratio.toFixed(2);
+
+      ui.formulaShear.textContent =
+        `τfN = ΔN / (2 × 0.7hf × lw) = ${deltaN.toFixed(0)}×1000 / (2×0.7×${state.hf}×${state.lw}) = ${tau.toFixed(2)} MPa`;
+      ui.formulaNormal.textContent =
+        `σfM = 6M / (2 × 0.7hf × lw²) = 6×${moment.toFixed(1)}×10⁶ / (2×0.7×${state.hf}×${state.lw}²) = ${sigma.toFixed(2)} MPa`;
+      ui.formulaCombined.textContent =
+        `√[(σfM/βf)² + (τfN)²] = √[(${sigma.toFixed(2)}/${state.beta.toFixed(2)})² + ${tau.toFixed(2)}²] = ${combined.toFixed(2)} MPa ≤ ${state.fw} MPa`;
+
+      ui.checkPill.className = "pill " + (ratio <= 1 ? "ok" : ratio <= 1.15 ? "warn" : "bad");
+      ui.checkPill.textContent = ratio <= 1 ? "满足" : ratio <= 1.15 ? "接近限值" : "不满足";
+    }
+
+    function bindRange(id, key, suffix, precision = 0, onModel = false) {
+      const input = document.querySelector(`#${id}`);
+      const output = document.querySelector(`#out${id[0].toUpperCase()}${id.slice(1)}`);
+      const sync = () => {
+        state[key] = Number(input.value);
+        output.textContent = `${Number(input.value).toFixed(precision)}${suffix}`;
+        updateCalculations();
+        if (onModel) buildModel();
+      };
+      input.addEventListener("input", sync);
+      sync();
+    }
+
+    bindRange("chordSlope", "chordSlope", "°", 0, true);
+    bindRange("constructionGap", "constructionGap", " mm", 0, true);
+    bindRange("braceAngle", "braceAngle", "°", 0, true);
+    bindRange("webSkew", "webSkew", " mm", 0, true);
+    bindRange("plateLength", "plateLength", " mm", 0, true);
+    bindRange("plateHeight", "plateHeight", " mm", 0, true);
+    bindRange("plateThick", "plateThick", " mm", 0, true);
+    bindRange("n1", "n1", " kN", 0, false);
+    bindRange("n2", "n2", " kN", 0, false);
+    bindRange("pLoad", "pLoad", " kN", 0, false);
+    bindRange("ecc", "ecc", " mm", 0, false);
+    bindRange("hf", "hf", " mm", 0, true);
+    bindRange("lw", "lw", " mm", 0, true);
+    bindRange("fw", "fw", " MPa", 0, false);
+    bindRange("beta", "beta", "", 2, false);
+
+    function requiredConstructionGap() {
+      return state.loadCase === "directDynamic" ? 50 : 20;
+    }
+
+    function applyLoadCase() {
+      const select = document.querySelector("#loadCase");
+      const gapInput = document.querySelector("#constructionGap");
+      const betaInput = document.querySelector("#beta");
+      const betaOutput = document.querySelector("#outBeta");
+      state.loadCase = select.value;
+      const requiredGap = requiredConstructionGap();
+      gapInput.min = String(requiredGap);
+      if (state.constructionGap < requiredGap) {
+        state.constructionGap = requiredGap;
+        gapInput.value = String(requiredGap);
+        document.querySelector("#outConstructionGap").textContent = `${requiredGap} mm`;
+      }
+      state.beta = state.loadCase === "directDynamic" ? 1.0 : 1.22;
+      betaInput.value = String(state.beta);
+      betaOutput.textContent = state.beta.toFixed(2);
+      document.querySelector("#outLoadCase").textContent = state.loadCase === "directDynamic" ? "直接动力" : "静力/间接动力";
+      updateCalculations();
+      buildModel();
+    }
+
+    document.querySelector("#loadCase").addEventListener("change", applyLoadCase);
+    applyLoadCase();
+
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
+        tab.classList.add("active");
+        state.type = tab.dataset.type;
+        if (state.type === "lower") {
+          state.chordSlope = 0;
+          document.querySelector("#chordSlope").value = 0;
+        } else if (state.type === "upper") {
+          state.chordSlope = 4;
+          document.querySelector("#chordSlope").value = 4;
+        } else {
+          state.chordSlope = 4;
+          document.querySelector("#chordSlope").value = 4;
+        }
+        document.querySelector("#outChordSlope").textContent = `${state.chordSlope}°`;
+        buildModel();
+      });
+    });
+
+    document.querySelector("#showLabels").addEventListener("change", (event) => {
+      state.showLabels = event.target.checked;
+      updateLabelsVisibility();
+    });
+
+    document.querySelector("#explodeWelds").addEventListener("change", (event) => {
+      state.explodeWelds = event.target.checked;
+      buildModel();
+    });
+
+    document.querySelector("#showRefs").addEventListener("change", (event) => {
+      ui.refsSection.style.display = event.target.checked ? "" : "none";
+    });
+
+    document.querySelector("#resetModel").addEventListener("click", () => {
+      setView("iso");
+      controls.target.set(0, 0.25, 0);
+      controls.update();
+    });
+
+    document.querySelectorAll("[data-view]").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.view));
+    });
+
+    function setView(view) {
+      state.activeView = view;
+      document.querySelectorAll("[data-view]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.view === view);
+      });
+      const distance = 8.5;
+      const sectionViews = {
+        webHorizontal: "horizontal",
+        webVertical: "vertical",
+        webGusset: "gusset"
+      };
+      if (sectionViews[view]) state.sectionCut = sectionViews[view];
+      applySectionVisibility(Boolean(sectionViews[view]));
+      if (view === "front") camera.position.set(0, 0.6, distance);
+      if (view === "top") camera.position.set(0, distance, 0.02);
+      if (view === "side") camera.position.set(distance, 0.6, 0.02);
+      if (sectionViews[view]) {
+        const targetY = state.type === "lower" ? 0.7 : -0.55;
+        const sectionDistance = 2.15;
+        camera.position.set(0, targetY + (state.type === "lower" ? sectionDistance : -sectionDistance), 0.02);
+        controls.target.set(0, targetY, 0);
+        controls.update();
+        return;
+      }
+      if (view === "iso") camera.position.set(6.5, 4.5, 6.5);
+      controls.target.set(0, 0.25, 0);
+      controls.update();
+    }
+
+    function applySectionVisibility(active) {
+      modelGroup.traverse((obj) => {
+        if (obj === modelGroup) {
+          obj.visible = true;
+          return;
+        }
+        if (!active) {
+          obj.visible = obj.userData?.sectionPreview ? false : true;
+          return;
+        }
+        let cursor = obj;
+        let belongsToSection = false;
+        const name = obj.userData?.name ?? "";
+        if (obj.isGroup && name.includes("竖腹杆十字形双角钢")) {
+          belongsToSection = true;
+        }
+        while (cursor && cursor !== modelGroup) {
+          if (cursor.userData?.sectionPreview) {
+            const cut = cursor.userData.sectionCut;
+            belongsToSection = !cut || cut === "common" || cut === state.sectionCut;
+            break;
+          }
+          cursor = cursor.parent;
+        }
+        obj.visible = belongsToSection;
+      });
+      window.__debugState = { activeView: state.activeView, sectionOnly: active };
+    }
+
+    canvas.addEventListener("pointermove", (event) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(modelGroup.children, false)
+        .filter((hit) => hit.object.userData && !hit.object.userData.helper);
+      hoverObject = hits[0]?.object || null;
+      canvas.style.cursor = hoverObject ? "pointer" : "grab";
+    });
+
+    canvas.addEventListener("click", () => {
+      if (!hoverObject) return;
+      const { name, kind } = hoverObject.userData;
+      ui.selectedInfo.innerHTML = `<strong>${name}</strong><br>${meta[kind] || "构件信息"}`;
+    });
+
+    function resize() {
+      const rect = sceneWrap.getBoundingClientRect();
+      const width = Math.max(rect.width, 320);
+      const height = Math.max(rect.height, 420);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height, false);
+      labelRenderer.setSize(width, height);
+    }
+
+    function animate() {
+      controls.update();
+      renderer.render(scene, camera);
+      labelRenderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener("resize", resize);
+    buildModel();
+    updateCalculations();
+    resize();
+    animate();
+  </script>
+</body>
+</html>
