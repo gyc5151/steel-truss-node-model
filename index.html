@@ -1088,6 +1088,94 @@
       });
     }
 
+    function memberSegmentFrame(start, end) {
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length = Math.hypot(dx, dy) || 1e-9;
+      const ux = dx / length;
+      const uy = dy / length;
+      return {
+        length,
+        mid: v2((start.x + end.x) / 2, (start.y + end.y) / 2),
+        u: v2(ux, uy),
+        n: v2(-uy, ux)
+      };
+    }
+
+    function offsetRectFootprint(start, end, yCenter, yWidth, label, member, kind = "brace") {
+      const frame = memberSegmentFrame(start, end);
+      const cx = frame.mid.x + frame.n.x * yCenter;
+      const cy = frame.mid.y + frame.n.y * yCenter;
+      const hx = frame.length / 2;
+      const hy = yWidth / 2;
+      const corner = (sx, sy) => [
+        cx + frame.u.x * sx * hx + frame.n.x * sy * hy,
+        cy + frame.u.y * sx * hx + frame.n.y * sy * hy
+      ];
+      return {
+        member,
+        component: label,
+        kind,
+        corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)]
+      };
+    }
+
+    function doubleAngleFootprints(member, kind, start, end, options = {}) {
+      const leg = options.leg ?? 0.42;
+      const t = options.thickness ?? 0.075;
+      const toe = options.toe ?? -1;
+      const axisLocked = options.axisLocked ?? false;
+      const alternateToe = options.alternateToe ?? false;
+      const centroidOffset = options.centroidOffset ?? leg * 0.28;
+      const bodies = [];
+      [-1, 1].forEach((side) => {
+        const sideToe = alternateToe ? toe * side : toe;
+        const face = side > 0 ? "外侧" : "内侧";
+        const backLegY = axisLocked ? 0 : sideToe * (leg / 2 - centroidOffset);
+        const outstandingLegY = axisLocked ? sideToe * (leg / 2 - t / 2) : sideToe * (leg - t / 2 - centroidOffset);
+        bodies.push(offsetRectFootprint(start, end, backLegY, leg, `${member} 贴板肢${face}`, member, kind));
+        bodies.push(offsetRectFootprint(start, end, outstandingLegY, t, `${member} 伸出肢${face}`, member, kind));
+      });
+      return bodies;
+    }
+
+    function crossAngleFootprints(member, kind, start, end, options = {}) {
+      const leg = options.leg ?? 0.34;
+      const t = options.thickness ?? 0.07;
+      const axisOffset = options.axisOffset ?? 0;
+      return [
+        offsetRectFootprint(start, end, axisOffset + leg / 2, leg, `${member} 右上角钢贴板肢`, member, kind),
+        offsetRectFootprint(start, end, axisOffset + t / 2, t, `${member} 右上角钢伸出肢`, member, kind),
+        offsetRectFootprint(start, end, axisOffset - leg / 2, leg, `${member} 左下角钢贴板肢`, member, kind),
+        offsetRectFootprint(start, end, axisOffset - t / 2, t, `${member} 左下角钢伸出肢`, member, kind)
+      ];
+    }
+
+    function closestBodyPair(bodies, options = {}) {
+      let best = { a: "", b: "", componentA: "", componentB: "", distance: Infinity, pointA: null, pointB: null };
+      for (let i = 0; i < bodies.length; i++) {
+        for (let j = i + 1; j < bodies.length; j++) {
+          const a = bodies[i];
+          const b = bodies[j];
+          if (a.member === b.member) continue;
+          if (options.skipPair?.(a, b)) continue;
+          const closest = polygonClosestPoints(a.corners, b.corners);
+          if (closest.distance < best.distance) {
+            best = {
+              a: a.member,
+              b: b.member,
+              componentA: a.component,
+              componentB: b.component,
+              distance: closest.distance,
+              pointA: closest.a,
+              pointB: closest.b
+            };
+          }
+        }
+      }
+      return best;
+    }
+
     function makePlate(name, points, thickness, mat = mats.plate) {
       const shape = new THREE.Shape();
       points.forEach(([x, y], index) => {
@@ -1553,7 +1641,7 @@
       const chordWebIncludedAngle = lowerMode ? brace : Math.abs(brace - roofSlope);
       const webWebRetreat = (braceLeg * 0.5 + crossPlanWidth * 0.5 + constructionGap) / Math.max(2 * Math.sin(webIncludedAngle / 2), 0.12);
       const chordWebRetreat = (braceLeg * 0.5 + chordLeg * 0.5 + constructionGap) / Math.max(Math.sin(chordWebIncludedAngle), 0.18);
-      const webStartClear = Math.max(
+      let webStartClear = Math.max(
         constructionGap + chordLeg * 0.54,
         (chordLeg * 0.42 + constructionGap + braceThickness * 0.55) / Math.max(Math.sin(brace), 0.45),
         webWebRetreat,
@@ -1561,11 +1649,65 @@
       );
       const webLength = Math.max(2.05, Math.min(2.55, plateHeight * 0.95 + 0.45));
       const verticalLength = Math.max(1.75, Math.min(2.25, plateHeight * 0.82 + 0.35));
-      const leftNear = add2(workPoint2, mul2(unit2(leftDir), webStartClear));
-      const rightNear = add2(workPoint2, mul2(unit2(rightDir), webStartClear));
-      const leftFar = add2(workPoint2, mul2(unit2(leftDir), webStartClear + webLength));
-      const rightFar = add2(workPoint2, mul2(unit2(rightDir), webStartClear + webLength));
-      const verticalStartClear = Math.max(constructionGap + chordLeg * 0.54, webWebRetreat);
+      let verticalStartClear = Math.max(constructionGap + chordLeg * 0.54, webWebRetreat);
+      const leftUnit = unit2(leftDir);
+      const rightUnit = unit2(rightDir);
+      const footprintOptions = {
+        leg: braceLeg,
+        thickness: braceThickness,
+        gap: angleGap,
+        toe: -1,
+        axisLocked: true,
+        axisOffset: crossAxisOffset
+      };
+      const chordFootprintsForClearance = () => [
+        ...doubleAngleFootprints("左上弦双角钢", "chord", leftChordStart, leftChordEnd, {
+          leg: chordLeg,
+          thickness: chordThickness,
+          gap: angleGap,
+          toe: chordToe,
+          axisLocked: true
+        }),
+        ...(spliceMode ? doubleAngleFootprints("右上弦双角钢", "chord", rightChordStart, rightChordEnd, {
+          leg: chordLeg,
+          thickness: chordThickness,
+          gap: angleGap,
+          toe: chordToe,
+          axisLocked: true
+        }) : [])
+      ];
+      const candidateWebFootprints = () => {
+        const leftNearCandidate = add2(workPoint2, mul2(leftUnit, webStartClear));
+        const rightNearCandidate = add2(workPoint2, mul2(rightUnit, webStartClear));
+        const verticalNearCandidate = add2(workPoint2, mul2(verticalDir, verticalStartClear));
+        return [
+          ...doubleAngleFootprints("左腹杆双角钢", "brace", leftNearCandidate, add2(leftNearCandidate, mul2(leftUnit, webLength)), footprintOptions),
+          ...doubleAngleFootprints("右腹杆双角钢", "brace", rightNearCandidate, add2(rightNearCandidate, mul2(rightUnit, webLength)), footprintOptions),
+          ...crossAngleFootprints("竖腹杆十字形双角钢", "brace", verticalNearCandidate, add2(verticalNearCandidate, mul2(verticalDir, verticalLength)), footprintOptions)
+        ];
+      };
+      let clearanceCalibration = { minGap: Infinity, pair: null, iterations: 0 };
+      for (let iteration = 0; iteration < 12; iteration++) {
+        const bodies = [...chordFootprintsForClearance(), ...candidateWebFootprints()];
+        const closest = closestBodyPair(bodies, {
+          skipPair: (a, b) => spliceMode && a.kind === "chord" && b.kind === "chord"
+        });
+        clearanceCalibration = { minGap: closest.distance, pair: closest, iterations: iteration + 1 };
+        const deficit = constructionGap - closest.distance;
+        if (!(deficit > 1e-5)) break;
+        const involved = new Set([closest.a, closest.b]);
+        const bump = deficit * 1.35 + mmToModel(2);
+        if (involved.has("左腹杆双角钢") || involved.has("右腹杆双角钢")) webStartClear += bump;
+        if (involved.has("竖腹杆十字形双角钢")) verticalStartClear += bump;
+        if (!involved.has("左腹杆双角钢") && !involved.has("右腹杆双角钢") && !involved.has("竖腹杆十字形双角钢")) {
+          webStartClear += bump;
+          verticalStartClear += bump;
+        }
+      }
+      const leftNear = add2(workPoint2, mul2(leftUnit, webStartClear));
+      const rightNear = add2(workPoint2, mul2(rightUnit, webStartClear));
+      const leftFar = add2(workPoint2, mul2(leftUnit, webStartClear + webLength));
+      const rightFar = add2(workPoint2, mul2(rightUnit, webStartClear + webLength));
       const verticalNear = add2(workPoint2, mul2(verticalDir, verticalStartClear));
       const verticalFar = add2(workPoint2, mul2(verticalDir, verticalStartClear + verticalLength));
 
@@ -1835,6 +1977,7 @@
       }
       const minPlanGapPair = planGapPairs.reduce((best, item) => item.distance < best.distance ? item : best, { a: "", b: "", distance: Infinity });
       const minPlanGapMm = Number.isFinite(minPlanGapPair.distance) ? minPlanGapPair.distance * 500 : Infinity;
+      const clearanceCalibrationMm = Number.isFinite(clearanceCalibration.minGap) ? clearanceCalibration.minGap * 500 : Infinity;
       const pairGapMm = (first, second) => {
         const pairDistances = planGapPairs
           .filter((item) => (item.a === first && item.b === second) || (item.a === second && item.b === first))
@@ -1949,7 +2092,11 @@
         },
         {
           level: auditLevel(minPlanGapMm >= state.constructionGap - 0.01),
-          text: `节点板平面内构造间隙：不同杆件角钢实体最小净距 ${Number.isFinite(minPlanGapMm) ? minPlanGapMm.toFixed(1) : "∞"}mm，控制对为 ${minPlanGapPair.a || "-"} / ${minPlanGapPair.b || "-"}。`
+          text: `节点板平面内构造间隙：按每个角钢肢实体投影边界计算，不取形心线；最小净距 ${Number.isFinite(minPlanGapMm) ? minPlanGapMm.toFixed(1) : "∞"}mm，控制对为 ${minPlanGapPair.componentA || minPlanGapPair.a || "-"} / ${minPlanGapPair.componentB || minPlanGapPair.b || "-"}。`
+        },
+        {
+          level: auditLevel(clearanceCalibrationMm >= state.constructionGap - 0.01),
+          text: `杆端退让校正：建模前用实体轮廓迭代 ${clearanceCalibration.iterations} 次，校正后理论最小净距 ${Number.isFinite(clearanceCalibrationMm) ? clearanceCalibrationMm.toFixed(1) : "∞"}mm。`
         },
         {
           level: auditLevel(minWebPairGapMm >= state.constructionGap - 0.01),
@@ -2002,7 +2149,7 @@
           text: `拼接与上弦断缝：绿色拼接角钢屋脊搭接 ${Number.isFinite(minSpliceRidgeLapMm) ? minSpliceRidgeLapMm.toFixed(1) : "-"}mm，上弦端部断缝 ${chordRidgeOpeningMm.toFixed(1)}mm。`
         });
       }
-      window.__steelAudit = { members: buildAudit.members, welds: buildAudit.welds, splices: buildAudit.splices, planBodies: buildAudit.planBodies, components: buildAudit.components, planGap: { minPlanGapMm, minPlanGapPair }, plateHalf };
+      window.__steelAudit = { members: buildAudit.members, welds: buildAudit.welds, splices: buildAudit.splices, planBodies: buildAudit.planBodies, components: buildAudit.components, planGap: { minPlanGapMm, minPlanGapPair, clearanceCalibration }, plateHalf };
       renderGeometryAudit(auditItems);
 
       updateLabelsVisibility();
